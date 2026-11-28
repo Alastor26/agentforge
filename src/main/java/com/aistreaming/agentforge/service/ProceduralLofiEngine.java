@@ -387,9 +387,9 @@ public class ProceduralLofiEngine {
                 b2 = 0.950 * b2 + white * 0.048;
                 double pink = (b0 + b1 + b2) * 0.25;
 
-                double rainLfo = 0.75 + 0.25 * Math.sin(2.0 * Math.PI * 0.08 * t);
-                double crackle = (rng.nextDouble() < 0.0007) ? (rng.nextDouble() * 0.14 - 0.07) : 0.0;
-                double ambienceSample = pink * rainLfo * (ambienceOnly ? 0.42 : 0.14) + crackle;
+                double rainLfo = 0.80 + 0.20 * Math.sin(2.0 * Math.PI * 0.06 * t);
+                double crackle = (rng.nextDouble() < 0.0002) ? (rng.nextDouble() * 0.06 - 0.03) : 0.0;
+                double ambienceSample = pink * rainLfo * (ambienceOnly ? 0.28 : 0.06) + crackle;
 
                 double left = ambienceSample;
                 double right = ambienceSample * 0.96 + (rng.nextDouble() * 0.004 - 0.002);

@@ -171,16 +171,22 @@ public class ProductionPipelineService {
 
         supervisor.advance(stream, assemblyStage);
         int durationMinutes = stream.getDurationMinutes() != null ? stream.getDurationMinutes() : 10;
-        List<AudioTrack> musicTracks = audioLibraryService.recommendForScene(sceneId, durationMinutes).stream()
+        List<AudioTrack> allRecommended = audioLibraryService.recommendForScene(sceneId, durationMinutes);
+        List<AudioTrack> musicTracks = allRecommended.stream()
                 .filter(t -> t.getType() == AudioTrack.TrackType.MUSIC)
                 .toList();
-        AudioTrack ambience = audioLibraryService.recommendForScene(sceneId, 0).stream()
+        List<AudioTrack> allSceneTracks = audioLibraryService.recommendForScene(sceneId, 0);
+        AudioTrack ambience = allSceneTracks.stream()
                 .filter(t -> t.getType() == AudioTrack.TrackType.AMBIENCE)
                 .findFirst()
                 .orElse(null);
+        AudioTrack foley = allSceneTracks.stream()
+                .filter(t -> t.getType() == AudioTrack.TrackType.SOUND_EFFECT)
+                .findFirst()
+                .orElse(null);
 
-        VideoProductionAgent.ProductionResult prodResult = videoProductionAgent.produceStreamVideo(
-                stream, scene, musicTracks, ambience, 15, enableTimer
+        VideoProductionAgent.ProductionResult prodResult = videoProductionAgent.produceStreamVideoSeconds(
+                stream, scene, musicTracks, ambience, foley, 15, durationMinutes * 60, enableTimer, null
         );
         if (!prodResult.success()) {
             supervisor.failStage(assemblyStage, prodResult.errorMessage());
