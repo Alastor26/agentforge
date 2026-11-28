@@ -161,6 +161,11 @@ public class VideoProductionAgent implements Agent {
     }
 
     private Path resolveVisualAsset(Path workspace, SceneProfile scene) {
+        // Prefer an animated MP4 loop in assets/animations/ if one exists for this scene
+        Path animatedLoop = workspace.resolve("assets/animations/" + scene.getProfileId() + ".mp4");
+        if (Files.exists(animatedLoop)) {
+            return animatedLoop;
+        }
         if (scene.getBackgroundAsset() != null && !scene.getBackgroundAsset().isBlank()) {
             Path scenePath = workspace.resolve(scene.getBackgroundAsset());
             if (Files.exists(scenePath)) {
