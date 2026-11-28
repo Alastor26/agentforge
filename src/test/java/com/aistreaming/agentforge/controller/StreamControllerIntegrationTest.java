@@ -42,5 +42,9 @@ class StreamControllerIntegrationTest {
                 .andExpect(jsonPath("$.sceneProfileId").isNotEmpty())
                 .andExpect(jsonPath("$.recommendedTitle").isNotEmpty())
                 .andExpect(jsonPath("$.hashtags").isArray());
+
+        mockMvc.perform(get("/api/audio/library"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
     }
 }

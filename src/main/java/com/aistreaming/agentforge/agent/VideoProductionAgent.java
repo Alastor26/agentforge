@@ -56,6 +56,26 @@ public class VideoProductionAgent implements Agent {
             int loopSeconds,
             boolean enableTimer
     ) {
+        int durationMinutes = session.getDurationMinutes() != null ? session.getDurationMinutes() : 10;
+        return produceStreamVideoSeconds(
+                session, scene, musicTracks, ambienceTrack, loopSeconds, durationMinutes * 60, enableTimer, null
+        );
+    }
+
+    /**
+     * Produces a stream MP4 of exact {@code totalSeconds} duration using crossfade-stitched
+     * music tracks and continuous scene ambience underneath.
+     */
+    public ProductionResult produceStreamVideoSeconds(
+            StreamSession session,
+            SceneProfile scene,
+            List<AudioTrack> musicTracks,
+            AudioTrack ambienceTrack,
+            int loopSeconds,
+            int totalSeconds,
+            boolean enableTimer,
+            String customOutputName
+    ) {
         Path workspace = Paths.get(properties.getWorkspace());
         Path visualAsset = resolveVisualAsset(workspace, scene);
         if (!Files.exists(visualAsset)) {
@@ -67,9 +87,12 @@ public class VideoProductionAgent implements Agent {
                     "No YouTube-safe music tracks available in library for scene '" + scene.getProfileId() + "'.");
         }
 
-        Path primaryMusic = workspace.resolve(musicTracks.get(0).getFilePath());
-        if (!Files.exists(primaryMusic)) {
-            return new ProductionResult(false, null, "Music file not found on disk: " + primaryMusic);
+        List<Path> musicFiles = musicTracks.stream()
+                .map(t -> workspace.resolve(t.getFilePath()))
+                .filter(Files::exists)
+                .toList();
+        if (musicFiles.isEmpty()) {
+            return new ProductionResult(false, null, "None of the selected music files exist on disk.");
         }
 
         Path ambienceFile = (ambienceTrack != null && ambienceTrack.getFilePath() != null)
@@ -79,9 +102,10 @@ public class VideoProductionAgent implements Agent {
         int width = session.getResolutionWidth() != null ? session.getResolutionWidth() : 1920;
         int height = session.getResolutionHeight() != null ? session.getResolutionHeight() : 1080;
         int fps = session.getFrameRate() != null ? session.getFrameRate() : 30;
-        int durationMinutes = session.getDurationMinutes() != null ? session.getDurationMinutes() : 10;
 
-        String slug = "stream-" + session.getId() + "-" + scene.getProfileId();
+        String slug = (customOutputName != null && !customOutputName.isBlank())
+                ? customOutputName
+                : "stream-" + session.getId() + "-" + scene.getProfileId();
         Path outputDir = Paths.get(properties.getOutputDir());
         Path loopPath = outputDir.resolve("segments").resolve(slug + "-loop.mp4");
         Path mixedAudioPath = outputDir.resolve("segments").resolve(slug + "-audio.m4a");
@@ -99,15 +123,15 @@ public class VideoProductionAgent implements Agent {
                 : 0.70;
         double ambienceVol = Math.max(0.0, 1.0 - musicVol);
 
-        FfmpegMediaService.ProcessResult audioRes = mediaService.mixAudio(
-                primaryMusic, ambienceFile, mixedAudioPath, musicVol, ambienceVol, durationMinutes * 60
+        FfmpegMediaService.ProcessResult audioRes = mediaService.stitchAndMixAudio(
+                musicFiles, ambienceFile, mixedAudioPath, musicVol, ambienceVol, totalSeconds
         );
         if (!audioRes.success()) {
             return new ProductionResult(false, null, "Audio mix failed: " + audioRes.error());
         }
 
-        FfmpegMediaService.ProcessResult finalRes = mediaService.assembleStreamVideo(
-                loopPath, mixedAudioPath, finalVideoPath, durationMinutes, enableTimer, fps
+        FfmpegMediaService.ProcessResult finalRes = mediaService.assembleStreamVideoSeconds(
+                loopPath, mixedAudioPath, finalVideoPath, totalSeconds, enableTimer, fps
         );
         if (!finalRes.success()) {
             return new ProductionResult(false, null, "Final video assembly failed: " + finalRes.error());

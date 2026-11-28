@@ -6,11 +6,13 @@ import com.aistreaming.agentforge.model.PipelineStage;
 import com.aistreaming.agentforge.model.SceneProfile;
 import com.aistreaming.agentforge.model.StreamCharacter;
 import com.aistreaming.agentforge.model.StreamSession;
+import com.aistreaming.agentforge.model.ThemeAudioProfile;
 import com.aistreaming.agentforge.pipeline.ProductionPipelineService;
 import com.aistreaming.agentforge.repository.SceneProfileRepository;
 import com.aistreaming.agentforge.repository.StreamCharacterRepository;
 import com.aistreaming.agentforge.repository.StreamSessionRepository;
 import com.aistreaming.agentforge.service.AudioLibraryService;
+import com.aistreaming.agentforge.service.ProceduralLofiEngine;
 import com.aistreaming.agentforge.service.StreamScheduler;
 import com.aistreaming.agentforge.service.StreamTitleGenerator;
 import com.aistreaming.agentforge.service.TimeAwareSceneSelector;
@@ -37,6 +39,7 @@ public class StreamController {
     private final StreamTitleGenerator titleGenerator;
     private final StreamScheduler streamScheduler;
     private final AudioLibraryService audioLibraryService;
+    private final ProceduralLofiEngine proceduralLofiEngine;
 
     public StreamController(
             StreamSessionRepository streamRepository,
@@ -46,7 +49,8 @@ public class StreamController {
             TimeAwareSceneSelector sceneSelector,
             StreamTitleGenerator titleGenerator,
             StreamScheduler streamScheduler,
-            AudioLibraryService audioLibraryService
+            AudioLibraryService audioLibraryService,
+            ProceduralLofiEngine proceduralLofiEngine
     ) {
         this.streamRepository = streamRepository;
         this.sceneRepository = sceneRepository;
@@ -56,6 +60,7 @@ public class StreamController {
         this.titleGenerator = titleGenerator;
         this.streamScheduler = streamScheduler;
         this.audioLibraryService = audioLibraryService;
+        this.proceduralLofiEngine = proceduralLofiEngine;
     }
 
     @GetMapping("/streams")
@@ -100,6 +105,15 @@ public class StreamController {
             @RequestParam(defaultValue = "true") boolean enableTimer
     ) {
         return pipelineService.produceAndValidate(id, enableTimer);
+    }
+
+    @PostMapping("/streams/{id}/produce-preview")
+    public ProductionPipelineService.MediaProductionOutcome producePreviewClip(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "57") int seconds,
+            @RequestParam(defaultValue = "true") boolean enableTimer
+    ) {
+        return pipelineService.producePreviewClip(id, seconds, enableTimer);
     }
 
     @PostMapping("/streams/{id}/approve")
@@ -169,4 +183,63 @@ public class StreamController {
     ) {
         return audioLibraryService.markAsFavourite(id, retentionScore);
     }
+
+    @PostMapping("/audio/generate")
+    public ProceduralLofiEngine.BatchGenerationResult generateAudioBatch(
+            @RequestBody(required = false) AudioGenerateRequest request
+    ) {
+        ThemeAudioProfile theme = (request != null && request.theme() != null)
+                ? request.theme()
+                : ThemeAudioProfile.RAINY_NIGHT_STUDY;
+        int count = (request != null && request.count() != null && request.count() > 0)
+                ? request.count()
+                : 5;
+        int durationSeconds = (request != null && request.durationSeconds() != null && request.durationSeconds() > 0)
+                ? request.durationSeconds()
+                : 180;
+        return proceduralLofiEngine.generateBatch(theme, count, durationSeconds);
+    }
+
+    @GetMapping("/audio/library")
+    public List<AudioLibraryEntry> getAudioLibrary() {
+        return audioLibraryService.listAllTracks().stream()
+                .map(t -> new AudioLibraryEntry(
+                        t.getId(),
+                        t.getTitle(),
+                        t.getType(),
+                        t.getTheme(),
+                        t.getBpm(),
+                        t.getDurationSeconds(),
+                        t.getLufs(),
+                        t.getTruePeakDb(),
+                        t.getLicenseType(),
+                        t.getYoutubeMonetizationSafe(),
+                        t.getQaApproved(),
+                        t.getIsFavourite(),
+                        t.getFilePath()
+                ))
+                .toList();
+    }
+
+    public record AudioGenerateRequest(
+            ThemeAudioProfile theme,
+            Integer count,
+            Integer durationSeconds
+    ) {}
+
+    public record AudioLibraryEntry(
+            Long id,
+            String title,
+            AudioTrack.TrackType type,
+            String theme,
+            Integer bpm,
+            Integer durationSeconds,
+            Double lufs,
+            Double truePeakDb,
+            AudioTrack.LicenseType licenseType,
+            Boolean youtubeSafe,
+            Boolean qaApproved,
+            Boolean favourite,
+            String filePath
+    ) {}
 }

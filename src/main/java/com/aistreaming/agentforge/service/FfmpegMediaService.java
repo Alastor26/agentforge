@@ -123,6 +123,82 @@ public class FfmpegMediaService {
     }
 
     /**
+     * Stitches multiple distinct music tracks together using 3-second triangular crossfades
+     * ({@code acrossfade=d=3:c1=tri:c2=tri}) and layers continuous scene ambience underneath.
+     */
+    public ProcessResult stitchAndMixAudio(
+            List<Path> musicTracks,
+            Path ambienceTrack,
+            Path outputAudio,
+            double musicVolume,
+            double ambienceVolume,
+            int targetSeconds
+    ) {
+        if (musicTracks == null || musicTracks.isEmpty()) {
+            return new ProcessResult(false, -1, "", "At least one music track is required.");
+        }
+        if (musicTracks.size() == 1) {
+            return mixAudio(musicTracks.get(0), ambienceTrack, outputAudio, musicVolume, ambienceVolume, targetSeconds);
+        }
+
+        ensureParentDirectory(outputAudio);
+        boolean hasAmbience = ambienceTrack != null && Files.exists(ambienceTrack);
+
+        List<String> cmd = new ArrayList<>();
+        cmd.add(toolHealthService.getFfmpegPath());
+        cmd.add("-y");
+
+        for (Path track : musicTracks) {
+            cmd.add("-i");
+            cmd.add(track.toAbsolutePath().toString());
+        }
+
+        int ambienceIdx = musicTracks.size();
+        if (hasAmbience) {
+            cmd.add("-stream_loop");
+            cmd.add("-1");
+            cmd.add("-i");
+            cmd.add(ambienceTrack.toAbsolutePath().toString());
+        }
+
+        StringBuilder fc = new StringBuilder();
+        String prevLabel = "[0:a]";
+        for (int i = 1; i < musicTracks.size(); i++) {
+            String nextLabel = (i == musicTracks.size() - 1) ? "[stitched]" : "[cf" + i + "]";
+            fc.append(prevLabel)
+              .append("[").append(i).append(":a]")
+              .append("acrossfade=d=3:c1=tri:c2=tri")
+              .append(nextLabel)
+              .append(";");
+            prevLabel = nextLabel;
+        }
+
+        if (hasAmbience) {
+            fc.append(String.format(
+                    "[stitched]aloop=loop=-1:size=2e+09,volume=%.2f[m];[%d:a]volume=%.2f[amb];[m][amb]amix=inputs=2:duration=first:dropout_transition=2[out]",
+                    musicVolume, ambienceIdx, ambienceVolume));
+        } else {
+            fc.append(String.format("[stitched]aloop=loop=-1:size=2e+09,volume=%.2f[out]", musicVolume));
+        }
+
+        cmd.add("-filter_complex");
+        cmd.add(fc.toString());
+        cmd.add("-map");
+        cmd.add("[out]");
+        cmd.add("-t");
+        cmd.add(String.valueOf(targetSeconds));
+        cmd.add("-c:a");
+        cmd.add("aac");
+        cmd.add("-b:a");
+        cmd.add("192k");
+        cmd.add(outputAudio.toAbsolutePath().toString());
+
+        log.info("[FfmpegMedia] Crossfade-stitching {} tracks + ambience ({}s) -> {}",
+                musicTracks.size(), targetSeconds, outputAudio);
+        return executeCommand(cmd, Math.max(180, targetSeconds / 2));
+    }
+
+    /**
      * Assembles the complete video file with synchronized audio and subtle elapsed study timer overlay.
      */
     public ProcessResult assembleStreamVideo(

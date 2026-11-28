@@ -56,6 +56,8 @@ secrets.yaml
 assets/audio/*.mp3
 assets/audio/*.wav
 assets/audio/*.flac
+assets/audio/*.m4a
+assets/audio/**/*.m4a
 assets/backgrounds/*.png
 assets/backgrounds/*.jpg
 assets/characters/*.png

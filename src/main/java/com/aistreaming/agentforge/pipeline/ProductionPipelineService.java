@@ -217,6 +217,38 @@ public class ProductionPipelineService {
     }
 
     /**
+     * Produces a short preview MP4 clip of {@code durationSeconds} for quick inspection
+     * before rendering a full 10-minute or 2-hour stream.
+     */
+    public MediaProductionOutcome producePreviewClip(Long streamId, int durationSeconds, boolean enableTimer) {
+        StreamSession stream = streamRepository.findById(streamId)
+                .orElseThrow(() -> new IllegalArgumentException("Stream not found: " + streamId));
+
+        LocalDateTime refTime = stream.getScheduledStart() != null ? stream.getScheduledStart() : LocalDateTime.now();
+        String sceneId = sceneSelector.selectSceneProfileId(refTime);
+        SceneProfile scene = sceneRepository.findByProfileId(sceneId)
+                .orElseThrow(() -> new IllegalStateException("SceneProfile not found: " + sceneId));
+
+        List<AudioTrack> safeTracks = audioLibraryService.recommendForScene(sceneId, 1);
+        List<AudioTrack> musicTracks = safeTracks.stream()
+                .filter(t -> t.getType() == AudioTrack.TrackType.MUSIC)
+                .toList();
+        AudioTrack ambience = safeTracks.stream()
+                .filter(t -> t.getType() == AudioTrack.TrackType.AMBIENCE)
+                .findFirst()
+                .orElse(null);
+
+        String previewName = "homeboy-" + sceneId + "-preview-" + durationSeconds + "s";
+        VideoProductionAgent.ProductionResult prodResult = videoProductionAgent.produceStreamVideoSeconds(
+                stream, scene, musicTracks, ambience, 15, durationSeconds, enableTimer, previewName
+        );
+        if (!prodResult.success()) {
+            return new MediaProductionOutcome(false, null, null, prodResult.errorMessage());
+        }
+        return new MediaProductionOutcome(true, prodResult.outputFilePath(), null, null);
+    }
+
+    /**
      * Records explicit user approval so the stream is cleared for broadcast configuration.
      */
     @Transactional

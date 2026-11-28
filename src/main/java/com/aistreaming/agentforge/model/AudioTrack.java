@@ -48,6 +48,7 @@ public class AudioTrack {
     private Integer bitrate;          // kbps
 
     // --- Creative ---
+    private String theme;             // e.g. "RAINY_NIGHT_STUDY"
     private String mood;              // e.g. "uplifting-focus", "cozy-night", "spring-morning"
     private String genre;             // e.g. "lofi-hiphop", "ambient", "rain"
 
@@ -56,6 +57,11 @@ public class AudioTrack {
 
     private String energyLevel;       // LOW / MEDIUM / HIGH
     private Integer bpm;              // beats per minute (null for ambience)
+
+    // --- Quality Assurance & Loudness ---
+    private Double lufs;              // measured integrated loudness (target -16.0 LUFS)
+    private Double truePeakDb;        // measured max peak dBTP (must be <= -1.0)
+    private Boolean qaApproved = false;
 
     // --- Licensing (critical — YouTube-safe) ---
     @Enumerated(EnumType.STRING)
@@ -98,6 +104,7 @@ public class AudioTrack {
         CREATIVE_COMMONS_BY_NC,     // non-commercial only — NOT YouTube monetization safe
         PUBLIC_DOMAIN,
         ORIGINAL,                   // created by this system / user-owned
+        SELF_GENERATED_CC0,         // procedurally generated CC0-safe track
         SUBSCRIPTION,               // e.g. Epidemic Sound, Artlist
         UNKNOWN                     // needs verification before use
     }
