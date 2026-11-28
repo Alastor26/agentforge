@@ -3,6 +3,10 @@ package com.aistreaming.agentforge.pipeline;
 import com.aistreaming.agentforge.agent.CreativeDirectorAgent;
 import com.aistreaming.agentforge.agent.PlannerAgent;
 import com.aistreaming.agentforge.agent.ProductionPlan;
+import com.aistreaming.agentforge.agent.QualityAssuranceAgent;
+import com.aistreaming.agentforge.agent.StreamingAgent;
+import com.aistreaming.agentforge.agent.VideoProductionAgent;
+import com.aistreaming.agentforge.model.AudioTrack;
 import com.aistreaming.agentforge.model.PipelineStage;
 import com.aistreaming.agentforge.model.SceneProfile;
 import com.aistreaming.agentforge.model.StreamCharacter;
@@ -19,6 +23,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -42,6 +48,9 @@ public class ProductionPipelineService {
     private final TimeAwareSceneSelector sceneSelector;
     private final StreamScheduler streamScheduler;
     private final AudioLibraryService audioLibraryService;
+    private final VideoProductionAgent videoProductionAgent;
+    private final QualityAssuranceAgent qaAgent;
+    private final StreamingAgent streamingAgent;
 
     public ProductionPipelineService(
             StreamSessionRepository streamRepository,
@@ -53,7 +62,10 @@ public class ProductionPipelineService {
             CreativeDirectorAgent creativeDirectorAgent,
             TimeAwareSceneSelector sceneSelector,
             StreamScheduler streamScheduler,
-            AudioLibraryService audioLibraryService
+            AudioLibraryService audioLibraryService,
+            VideoProductionAgent videoProductionAgent,
+            QualityAssuranceAgent qaAgent,
+            StreamingAgent streamingAgent
     ) {
         this.streamRepository = streamRepository;
         this.stageRepository = stageRepository;
@@ -65,6 +77,9 @@ public class ProductionPipelineService {
         this.sceneSelector = sceneSelector;
         this.streamScheduler = streamScheduler;
         this.audioLibraryService = audioLibraryService;
+        this.videoProductionAgent = videoProductionAgent;
+        this.qaAgent = qaAgent;
+        this.streamingAgent = streamingAgent;
     }
 
     /**
@@ -137,6 +152,105 @@ public class ProductionPipelineService {
     }
 
     /**
+     * Executes video assembly and Quality Assurance for a planned stream, then pauses
+     * at USER_APPROVAL so the user can inspect the rendered output before broadcasting.
+     */
+    @Transactional
+    public MediaProductionOutcome produceAndValidate(Long streamId, boolean enableTimer) {
+        StreamSession stream = streamRepository.findById(streamId)
+                .orElseThrow(() -> new IllegalArgumentException("Stream not found: " + streamId));
+
+        LocalDateTime refTime = stream.getScheduledStart() != null ? stream.getScheduledStart() : LocalDateTime.now();
+        String sceneId = sceneSelector.selectSceneProfileId(refTime);
+        SceneProfile scene = sceneRepository.findByProfileId(sceneId)
+                .orElseThrow(() -> new IllegalStateException("SceneProfile not found: " + sceneId));
+
+        PipelineStage assemblyStage = getOrCreateStage(stream, PipelineStage.StageName.VIDEO_ASSEMBLY, "VideoProductionAgent");
+        PipelineStage qaStage = getOrCreateStage(stream, PipelineStage.StageName.QUALITY_ASSURANCE, "QualityAssuranceAgent");
+        PipelineStage approvalStage = getOrCreateStage(stream, PipelineStage.StageName.USER_APPROVAL, "ProductionSupervisor");
+
+        supervisor.advance(stream, assemblyStage);
+        int durationMinutes = stream.getDurationMinutes() != null ? stream.getDurationMinutes() : 10;
+        List<AudioTrack> musicTracks = audioLibraryService.recommendForScene(sceneId, durationMinutes).stream()
+                .filter(t -> t.getType() == AudioTrack.TrackType.MUSIC)
+                .toList();
+        AudioTrack ambience = audioLibraryService.recommendForScene(sceneId, 0).stream()
+                .filter(t -> t.getType() == AudioTrack.TrackType.AMBIENCE)
+                .findFirst()
+                .orElse(null);
+
+        VideoProductionAgent.ProductionResult prodResult = videoProductionAgent.produceStreamVideo(
+                stream, scene, musicTracks, ambience, 15, enableTimer
+        );
+        if (!prodResult.success()) {
+            supervisor.failStage(assemblyStage, prodResult.errorMessage());
+            stream.setStatus(StreamSession.ProductionStatus.FAILED);
+            stageRepository.save(assemblyStage);
+            streamRepository.save(stream);
+            return new MediaProductionOutcome(false, null, null, prodResult.errorMessage());
+        }
+
+        assemblyStage.setNotes("Output=" + prodResult.outputFilePath());
+        supervisor.completeStage(assemblyStage);
+        stageRepository.save(assemblyStage);
+
+        supervisor.advance(stream, qaStage);
+        QualityAssuranceAgent.QaReport qaReport = qaAgent.validateOutput(Paths.get(prodResult.outputFilePath()), stream);
+        if (!qaReport.passed()) {
+            String defects = String.join("; ", qaReport.defects());
+            supervisor.failStage(qaStage, defects);
+            stream.setStatus(StreamSession.ProductionStatus.FAILED);
+            stageRepository.save(qaStage);
+            streamRepository.save(stream);
+            return new MediaProductionOutcome(false, prodResult.outputFilePath(), qaReport, defects);
+        }
+
+        supervisor.completeStage(qaStage);
+        stageRepository.save(qaStage);
+
+        supervisor.requestApproval(approvalStage, "Inspect output at: " + prodResult.outputFilePath());
+        stream.setStatus(StreamSession.ProductionStatus.AWAITING_APPROVAL);
+        stageRepository.save(approvalStage);
+        streamRepository.save(stream);
+
+        return new MediaProductionOutcome(true, prodResult.outputFilePath(), qaReport, null);
+    }
+
+    /**
+     * Records explicit user approval so the stream is cleared for broadcast configuration.
+     */
+    @Transactional
+    public PipelineStage approveStream(Long streamId) {
+        StreamSession stream = streamRepository.findById(streamId)
+                .orElseThrow(() -> new IllegalArgumentException("Stream not found: " + streamId));
+        PipelineStage approvalStage = getOrCreateStage(stream, PipelineStage.StageName.USER_APPROVAL, "ProductionSupervisor");
+        supervisor.completeStage(approvalStage);
+        approvalStage.setNotes("Explicitly approved by user at " + LocalDateTime.now());
+        stream.setStatus(StreamSession.ProductionStatus.COMPLETED);
+        streamRepository.save(stream);
+        return stageRepository.save(approvalStage);
+    }
+
+    /**
+     * Checks whether the stream is technically and policy-ready for YouTube RTMP broadcasting.
+     */
+    public StreamingAgent.BroadcastReadiness checkBroadcastReadiness(Long streamId) {
+        StreamSession stream = streamRepository.findById(streamId)
+                .orElseThrow(() -> new IllegalArgumentException("Stream not found: " + streamId));
+        PipelineStage assemblyStage = stageRepository.findByStreamIdAndStageName(streamId, PipelineStage.StageName.VIDEO_ASSEMBLY)
+                .orElse(null);
+        PipelineStage approvalStage = stageRepository.findByStreamIdAndStageName(streamId, PipelineStage.StageName.USER_APPROVAL)
+                .orElse(null);
+
+        Path outputPath = null;
+        if (assemblyStage != null && assemblyStage.getNotes() != null && assemblyStage.getNotes().startsWith("Output=")) {
+            outputPath = Paths.get(assemblyStage.getNotes().substring("Output=".length()));
+        }
+        boolean approved = approvalStage != null && approvalStage.getStatus() == StreamSession.ProductionStatus.COMPLETED;
+        return streamingAgent.checkReadiness(stream, outputPath, approved);
+    }
+
+    /**
      * Resumes a stream from its failed or interrupted stage without resetting completed stages.
      */
     @Transactional
@@ -198,5 +312,12 @@ public class ProductionPipelineService {
             String error,
             ProductionPlan plan,
             CreativeDirectorAgent.CreativeBrief creativeBrief
+    ) {}
+
+    public record MediaProductionOutcome(
+            boolean success,
+            String outputFilePath,
+            QualityAssuranceAgent.QaReport qaReport,
+            String error
     ) {}
 }

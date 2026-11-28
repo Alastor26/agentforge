@@ -1,5 +1,6 @@
 package com.aistreaming.agentforge.controller;
 
+import com.aistreaming.agentforge.agent.StreamingAgent;
 import com.aistreaming.agentforge.model.AudioTrack;
 import com.aistreaming.agentforge.model.PipelineStage;
 import com.aistreaming.agentforge.model.SceneProfile;
@@ -91,6 +92,24 @@ public class StreamController {
     @PostMapping("/streams/{id}/resume")
     public PipelineStage resumeStream(@PathVariable Long id) {
         return pipelineService.resumeFromFailure(id);
+    }
+
+    @PostMapping("/streams/{id}/produce")
+    public ProductionPipelineService.MediaProductionOutcome produceStream(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "true") boolean enableTimer
+    ) {
+        return pipelineService.produceAndValidate(id, enableTimer);
+    }
+
+    @PostMapping("/streams/{id}/approve")
+    public PipelineStage approveStream(@PathVariable Long id) {
+        return pipelineService.approveStream(id);
+    }
+
+    @GetMapping("/streams/{id}/broadcast-readiness")
+    public StreamingAgent.BroadcastReadiness broadcastReadiness(@PathVariable Long id) {
+        return pipelineService.checkBroadcastReadiness(id);
     }
 
     @GetMapping("/streams/preview-now")
