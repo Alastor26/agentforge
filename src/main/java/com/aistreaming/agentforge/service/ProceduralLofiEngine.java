@@ -50,15 +50,18 @@ public class ProceduralLofiEngine {
     private final AgentForgeProperties properties;
     private final AudioQualityValidator qualityValidator;
     private final AudioLibraryService audioLibraryService;
+    private final SoundFontLofiService soundFontLofiService;
 
     public ProceduralLofiEngine(
             AgentForgeProperties properties,
             AudioQualityValidator qualityValidator,
-            AudioLibraryService audioLibraryService
+            AudioLibraryService audioLibraryService,
+            SoundFontLofiService soundFontLofiService
     ) {
         this.properties = properties;
         this.qualityValidator = qualityValidator;
         this.audioLibraryService = audioLibraryService;
+        this.soundFontLofiService = soundFontLofiService;
     }
 
     /**
@@ -107,7 +110,11 @@ public class ProceduralLofiEngine {
 
         try {
             tempWav = Files.createTempFile("agentforge-raw-", ".wav");
-            synthesizeToWav(tempWav, theme, bpm, durationSeconds, seed, false);
+            boolean usedSoundFont = soundFontLofiService.isAvailable()
+                    && soundFontLofiService.renderLofiMidiToWav(tempWav, theme, bpm, durationSeconds, seed);
+            if (!usedSoundFont) {
+                synthesizeToWav(tempWav, theme, bpm, durationSeconds, seed, false);
+            }
 
             boolean normalized = qualityValidator.normalizeAndShape(tempWav, finalOutput, theme);
             if (!normalized) {
