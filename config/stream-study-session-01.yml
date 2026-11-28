@@ -214,8 +214,11 @@ technical:
 
 publishing:
   platform: YouTube
-  channel: TBD   # user to provide channel details
-  schedule: TBD  # user to provide preferred schedule
+  channel_name: "Home Boy"
+  channel_id: "UC_dO3Gm0xf5nHG3-3KD_yfQ"
+  channel_url: "https://www.youtube.com/channel/UC_dO3Gm0xf5nHG3-3KD_yfQ"
+  channel_logo: "assets/characters/homeboy_channel_logo.jpg"
+  schedule: "Peak study hours — Sun-Wed 17:00 IST, Sat 10:00 IST (confirmable)"
   visibility: PUBLIC
   approval_required: true  # explicit user sign-off before going live
   thumbnail:
@@ -223,6 +226,16 @@ publishing:
     text_hook: true
     emoji: true
   tags_strategy: "scene-matched trending hashtags — dynamically selected at stream time"
+
+# ============================================================
+# FUTURE ROADMAP (MEMBERS-ONLY)
+# ============================================================
+
+members_only_roadmap:
+  group_study_streams:
+    enabled: false  # planned after initial solo streams build traction
+    concept: "Members-only group study sessions with multiple characters (girls + boys)"
+    character_pool: "Managed via StreamCharacter (AccessLevel.MEMBERS_ONLY)"
 
 # ============================================================
 # PRODUCTION STATUS
@@ -239,5 +252,5 @@ production_status:
   audio: NOT_STARTED
   video_assembly: NOT_STARTED
   quality_assurance: NOT_STARTED
-  github_repo: PENDING
-  youtube_channel: PENDING
+  github_repo: "https://github.com/Alastor26/agentforge (push pending auth)"
+  youtube_channel: "CONFIRMED (Home Boy)"

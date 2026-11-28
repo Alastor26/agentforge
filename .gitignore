@@ -31,9 +31,12 @@ spring-shell.log
 .DS_Store
 Thumbs.db
 
-# Logs
+# Logs & local database
 logs/
 *.log
+*.db
+*.db-shm
+*.db-wal
 
 # Output (rendered video — do not commit large media)
 output/

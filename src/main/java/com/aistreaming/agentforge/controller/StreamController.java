@@ -1,0 +1,153 @@
+package com.aistreaming.agentforge.controller;
+
+import com.aistreaming.agentforge.model.AudioTrack;
+import com.aistreaming.agentforge.model.PipelineStage;
+import com.aistreaming.agentforge.model.SceneProfile;
+import com.aistreaming.agentforge.model.StreamCharacter;
+import com.aistreaming.agentforge.model.StreamSession;
+import com.aistreaming.agentforge.pipeline.ProductionPipelineService;
+import com.aistreaming.agentforge.repository.SceneProfileRepository;
+import com.aistreaming.agentforge.repository.StreamCharacterRepository;
+import com.aistreaming.agentforge.repository.StreamSessionRepository;
+import com.aistreaming.agentforge.service.AudioLibraryService;
+import com.aistreaming.agentforge.service.StreamScheduler;
+import com.aistreaming.agentforge.service.StreamTitleGenerator;
+import com.aistreaming.agentforge.service.TimeAwareSceneSelector;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * REST endpoints for managing streams, time-aware scenes, characters, and reusable audio.
+ */
+@RestController
+@RequestMapping("/api")
+public class StreamController {
+
+    private final StreamSessionRepository streamRepository;
+    private final SceneProfileRepository sceneRepository;
+    private final StreamCharacterRepository characterRepository;
+    private final ProductionPipelineService pipelineService;
+    private final TimeAwareSceneSelector sceneSelector;
+    private final StreamTitleGenerator titleGenerator;
+    private final StreamScheduler streamScheduler;
+    private final AudioLibraryService audioLibraryService;
+
+    public StreamController(
+            StreamSessionRepository streamRepository,
+            SceneProfileRepository sceneRepository,
+            StreamCharacterRepository characterRepository,
+            ProductionPipelineService pipelineService,
+            TimeAwareSceneSelector sceneSelector,
+            StreamTitleGenerator titleGenerator,
+            StreamScheduler streamScheduler,
+            AudioLibraryService audioLibraryService
+    ) {
+        this.streamRepository = streamRepository;
+        this.sceneRepository = sceneRepository;
+        this.characterRepository = characterRepository;
+        this.pipelineService = pipelineService;
+        this.sceneSelector = sceneSelector;
+        this.titleGenerator = titleGenerator;
+        this.streamScheduler = streamScheduler;
+        this.audioLibraryService = audioLibraryService;
+    }
+
+    @GetMapping("/streams")
+    public List<StreamSession> listStreams() {
+        return streamRepository.findAllByOrderByCreatedAtDesc();
+    }
+
+    @PostMapping("/streams")
+    public StreamSession createStream(@RequestBody StreamSession session) {
+        return pipelineService.createStreamWithPipeline(session);
+    }
+
+    @GetMapping("/streams/{id}")
+    public ResponseEntity<Map<String, Object>> getStream(@PathVariable Long id) {
+        return streamRepository.findById(id)
+                .map(stream -> {
+                    List<PipelineStage> stages = pipelineService.getStages(id);
+                    Map<String, Object> body = new LinkedHashMap<>();
+                    body.put("stream", stream);
+                    body.put("stages", stages);
+                    return ResponseEntity.ok(body);
+                })
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    @PostMapping("/streams/{id}/plan")
+    public ProductionPipelineService.PlanningOutcome planStream(
+            @PathVariable Long id,
+            @RequestParam(required = false) LocalDateTime startTime
+    ) {
+        return pipelineService.planStream(id, startTime);
+    }
+
+    @PostMapping("/streams/{id}/resume")
+    public PipelineStage resumeStream(@PathVariable Long id) {
+        return pipelineService.resumeFromFailure(id);
+    }
+
+    @GetMapping("/streams/preview-now")
+    public Map<String, Object> previewNow(
+            @RequestParam(defaultValue = "120") int durationMinutes,
+            @RequestParam(required = false) LocalDateTime atTime
+    ) {
+        LocalDateTime target = atTime != null ? atTime : LocalDateTime.now();
+        String sceneId = sceneSelector.selectSceneProfileId(target);
+        Map<String, Object> preview = new LinkedHashMap<>();
+        preview.put("targetTime", target);
+        preview.put("sceneProfileId", sceneId);
+        preview.put("selectionSummary", sceneSelector.describeSelection(target));
+        preview.put("recommendedTitle", titleGenerator.generateTitle(sceneId, durationMinutes));
+        preview.put("titleOptions", titleGenerator.generateAllTitles(sceneId, durationMinutes));
+        preview.put("hashtags", titleGenerator.getHashtags(sceneId));
+        preview.put("scheduleAssessment", streamScheduler.assess(target));
+        preview.put("weeklyBestSchedule", streamScheduler.recommendWeeklySchedule());
+        return preview;
+    }
+
+    @GetMapping("/scenes")
+    public List<SceneProfile> listScenes() {
+        return sceneRepository.findByEnabledTrue();
+    }
+
+    @GetMapping("/characters")
+    public List<StreamCharacter> listCharacters(
+            @RequestParam(required = false) StreamCharacter.AccessLevel accessLevel
+    ) {
+        if (accessLevel != null) {
+            return characterRepository.findByAccessLevelAndEnabledTrue(accessLevel);
+        }
+        return characterRepository.findByEnabledTrue();
+    }
+
+    @GetMapping("/audio")
+    public List<AudioTrack> listAudio(
+            @RequestParam(required = false) String sceneProfileId,
+            @RequestParam(defaultValue = "120") int requiredMinutes
+    ) {
+        if (sceneProfileId != null && !sceneProfileId.isBlank()) {
+            return audioLibraryService.recommendForScene(sceneProfileId, requiredMinutes);
+        }
+        return audioLibraryService.listAllTracks();
+    }
+
+    @PostMapping("/audio")
+    public AudioTrack registerAudio(@RequestBody AudioTrack track) {
+        return audioLibraryService.registerTrack(track);
+    }
+
+    @PostMapping("/audio/{id}/favourite")
+    public AudioTrack markFavourite(
+            @PathVariable Long id,
+            @RequestParam(required = false) Double retentionScore
+    ) {
+        return audioLibraryService.markAsFavourite(id, retentionScore);
+    }
+}

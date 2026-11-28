@@ -6,7 +6,7 @@ import org.springframework.test.context.TestPropertySource;
 
 @SpringBootTest
 @TestPropertySource(properties = {
-    "spring.datasource.url=jdbc:sqlite::memory:",
+    "spring.datasource.url=jdbc:sqlite:file:app_context_test?mode=memory&cache=shared",
     "spring.jpa.hibernate.ddl-auto=create-drop"
 })
 class AgentForgeApplicationTests {
