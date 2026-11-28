@@ -1,0 +1,243 @@
+# Stream Configuration — Study Session 01
+# Updated: 2026-11-28 — Time-aware scene system added
+# Status: CONFIRMED
+
+stream:
+  id: study-session-01
+  name: "Study With Me — Lofi Anime"
+  purpose: "Focus / study stream — help viewers stay motivated and in the zone"
+  category: "Study / Lo-fi / Chill"
+  target_platform: YOUTUBE
+  target_audience: "Students, remote workers, anyone who needs to focus"
+  duration_minutes: 120
+  recurring: true
+  visibility: PUBLIC
+  character_gender: MALE
+  reference_image: "assets/characters/reference_main_character.jpg"
+  inspiration_channel: "https://www.youtube.com/@LofiGirl/videos"
+
+# ============================================================
+# TIME-AWARE SCENE SYSTEM
+# The correct scene is selected automatically at stream start
+# based on real-world local time and season.
+# This ensures the stream never contradicts the viewer's reality.
+# ============================================================
+
+scene_profiles:
+
+  # ── NIGHT (20:00 → 06:00) ─────────────────────────────────
+  - id: night-rain
+    display_name: "Late Night Rainy Study"
+    active_hours: "20:00 – 06:00"
+    season: ANY
+    setting: "Bedroom study corner — late night"
+    weather: Rainy night
+    sky: Deep blue night, city lights through window
+    lighting: Warm amber desk lamp vs cool blue exterior
+    atmosphere: Cozy, deeply focused, rain on glass
+    colour_palette:
+      warm: ["#D4883A", "#F5C87A", "#8B5E3C"]
+      cool: ["#1A2A4A", "#2C3E6B", "#4A6FA5"]
+    environment_effects:
+      - rain droplets on window
+      - city lights (blurry, warm, distant)
+      - steam from mug
+    music_mood: "Warm uplifting lofi — not sleepy, focus-enhancing"
+    ambience: ["rain on window (gentle)", "distant city (very low)"]
+    title_template: "study with me for {duration} 🌧️ | lofi hip hop | rainy night vibes"
+    thumbnail_theme: "dark blue / amber — rain window — warm lamp glow"
+
+  # ── MORNING (06:00 → 11:00) ───────────────────────────────
+  - id: day-spring-morning
+    display_name: "Spring Morning Study"
+    active_hours: "06:00 – 11:00"
+    season: SPRING / AUTUMN / SUMMER
+    setting: "Bedroom study corner — bright spring morning"
+    weather: Clear, fresh, light breeze
+    sky: Soft golden morning light, blue sky visible
+    lighting: Natural warm morning sunlight from window
+    atmosphere: Fresh, light, motivated to start the day
+    colour_palette:
+      warm: ["#FFD580", "#FFA07A", "#F9F6EE"]
+      cool: ["#B5D8F7", "#D4EED0", "#7EC8A4"]
+    environment_effects:
+      - cherry blossom petals drifting past window
+      - gentle curtain sway (light breeze)
+      - birds chirping (ambient)
+      - steam from mug
+    music_mood: "Uplifting morning lofi — energetic, optimistic"
+    ambience: ["birds and breeze (gentle)", "distant outdoor (very low)"]
+    title_template: "morning study session {duration} 🌸 | lofi beats | cherry blossom vibes"
+    thumbnail_theme: "soft pink / white / sky blue — cherry blossoms — morning light"
+
+  # ── DAY — SPRING / AUTUMN (11:00 → 17:00) ─────────────────
+  - id: day-spring
+    display_name: "Spring Afternoon Study"
+    active_hours: "11:00 – 17:00"
+    season: SPRING / AUTUMN
+    setting: "Bedroom study corner — spring afternoon"
+    weather: Sunny, warm, cherry blossoms outside
+    sky: Blue sky, cherry blossom tree visible through window
+    lighting: Bright natural daylight, soft and diffused
+    atmosphere: Productive, light, airy, motivated
+    colour_palette:
+      warm: ["#FFB6C1", "#FFF0A5", "#F9F6EE"]
+      cool: ["#A8D8EA", "#C8E6C9", "#87CEEB"]
+    environment_effects:
+      - cherry blossom petals drifting past window
+      - gentle curtain sway
+      - steam from mug (lighter)
+    music_mood: "Light uplifting lofi — focus without heaviness"
+    ambience: ["gentle wind (soft)", "distant birds (very low)"]
+    title_template: "study with me for {duration} 🌸 | lofi hip hop | spring cherry blossom"
+    thumbnail_theme: "pink blossom / sky blue / white — bright cheerful"
+
+  # ── DAY — SUMMER (11:00 → 17:00) ──────────────────────────
+  - id: day-summer-bright
+    display_name: "Summer Study Session"
+    active_hours: "11:00 – 17:00"
+    season: SUMMER
+    setting: "Bedroom study corner — summer day"
+    weather: Bright sunny, warm, lush green outside
+    sky: Clear blue sky, full sunshine
+    lighting: Bright warm sunlight, fan or AC implied
+    atmosphere: Energetic, active, productive summer grind
+    colour_palette:
+      warm: ["#FFD700", "#FF8C00", "#FFF8DC"]
+      cool: ["#87CEEB", "#90EE90", "#E0F7FA"]
+    environment_effects:
+      - sunlight rays through window
+      - leaves of outdoor tree swaying
+      - steam from iced drink (instead of hot mug)
+    music_mood: "Upbeat summer lofi — energetic, motivating"
+    ambience: ["summer breeze (soft)", "distant cicadas (very low)"]
+    title_template: "summer study session {duration} ☀️ | lofi beats | stay focused"
+    thumbnail_theme: "golden yellow / sky blue — summer bright"
+
+  # ── EVENING (17:00 → 20:00) ───────────────────────────────
+  - id: evening-golden-hour
+    display_name: "Golden Hour Study Session"
+    active_hours: "17:00 – 20:00"
+    season: ANY
+    setting: "Bedroom study corner — golden hour / dusk"
+    weather: Clear evening, golden light fading
+    sky: Warm orange/pink sunset, city silhouette
+    lighting: Rich golden amber — warm and intimate
+    atmosphere: Last push of the day, determined, slightly tired but pushing through
+    colour_palette:
+      warm: ["#FF8C00", "#FFD700", "#FF6347"]
+      cool: ["#4A4A8A", "#6B5B95", "#2E4057"]
+    environment_effects:
+      - golden sunlight rays shifting
+      - subtle city silhouette visible
+      - steam from mug
+    music_mood: "Mellow motivating lofi — wrap up the day strong"
+    ambience: ["distant city evening (soft)", "light wind (very low)"]
+    title_template: "golden hour study session {duration} 🌅 | lofi beats | last push of the day"
+    thumbnail_theme: "orange gold / purple dusk — sunset silhouette"
+
+# ============================================================
+# SHARED CHARACTER SETTINGS (all scenes)
+# ============================================================
+
+character:
+  gender: MALE
+  description: >
+    Dark-haired male student, over-ear headphones, navy sweatshirt,
+    wristwatch, writing in an open notebook. Side profile / three-quarter view.
+    Calm, focused expression — not sleepy, not stressed.
+  consistency: strict
+  animations:
+    - blinking (every 3-5 sec)
+    - breathing (continuous, subtle)
+    - writing (70% of time)
+    - head subtle movement (every 30-60 sec)
+    - page turn (every 8-12 min)
+    - sip from mug (every 15-20 min)
+    - posture adjust (every 20-30 min)
+
+# ============================================================
+# OVERLAYS
+# ============================================================
+
+overlays:
+  style: minimal   # Lofi Girl style — clean screen
+  study_timer:
+    enabled: true
+    type: elapsed   # counts up from 00:00
+    position: bottom_right
+    style: "small, subtle — matches scene colour palette"
+    font: "clean sans-serif, low opacity"
+  clock: false
+  channel_name: false
+  subscribe_reminder: false
+
+# ============================================================
+# AUDIO (shared across all scenes — scene-specific ambience above)
+# ============================================================
+
+audio:
+  music:
+    genre: "Lo-fi Hip Hop"
+    mood: "Uplifting, warm, focus-enhancing — NOT sleepy"
+    licensing: royalty_free_or_creative_commons_required
+    sources_to_explore:
+      - "Free Music Archive (freemusicarchive.org)"
+      - "Pixabay Music (pixabay.com/music)"
+      - "YouTube Audio Library"
+      - "Lofi Records (CC licensed)"
+  mix:
+    music_to_ambience_ratio: "70% music / 30% ambience"
+    fade_in_seconds: 3
+    fade_out_seconds: 5
+    audio_looping: true
+
+# ============================================================
+# TECHNICAL
+# ============================================================
+
+technical:
+  resolution: "1920x1080"
+  aspect_ratio: "16:9"
+  frame_rate: 30
+  video_codec: H264
+  audio_codec: AAC
+  video_bitrate_kbps: 4500
+  audio_bitrate_kbps: 192
+  keyframe_interval_sec: 2
+  encoder: x264   # upgrade to NVENC (GTX 1650) after testing
+  production_method: "FFmpeg loop assembly — pre-rendered segments"
+
+# ============================================================
+# PUBLISHING
+# ============================================================
+
+publishing:
+  platform: YouTube
+  channel: TBD   # user to provide channel details
+  schedule: TBD  # user to provide preferred schedule
+  visibility: PUBLIC
+  approval_required: true  # explicit user sign-off before going live
+  thumbnail:
+    style: "clickbait — scene-matched palette, compelling text, no compromise"
+    text_hook: true
+    emoji: true
+  tags_strategy: "scene-matched trending hashtags — dynamically selected at stream time"
+
+# ============================================================
+# PRODUCTION STATUS
+# ============================================================
+
+production_status:
+  overall: PLANNED
+  time_aware_scene_system: IMPLEMENTED
+  character_confirmed: true
+  overlays_confirmed: true
+  stream_config: CONFIRMED
+  asset_preparation: NOT_STARTED
+  animation: NOT_STARTED
+  audio: NOT_STARTED
+  video_assembly: NOT_STARTED
+  quality_assurance: NOT_STARTED
+  github_repo: PENDING
+  youtube_channel: PENDING
