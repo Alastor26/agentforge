@@ -79,8 +79,9 @@ public class ProceduralLofiEngine {
             }
         }
 
-        // Also ensure a matching standalone ambience stem exists in the library
+        // Also ensure matching standalone ambience and character/room foley stems exist
         ensureSceneAmbience(theme, Math.min(durationSeconds, 60));
+        ensureStudyFoley(Math.min(durationSeconds, 60));
 
         return new BatchGenerationResult(theme.name(), count, approvedTracks.size(), approvedTracks, rejectedDetails);
     }
@@ -215,6 +216,123 @@ public class ProceduralLofiEngine {
         } finally {
             if (tempWav != null) {
                 try { Files.deleteIfExists(tempWav); } catch (IOException ignored) {}
+            }
+        }
+    }
+
+    /**
+     * Generates a subtle, audible study-room foley stem (pen writing, page turns,
+     * soft laptop key taps, and cozy sleeping cat purr) so character actions feel alive.
+     */
+    public AudioTrack ensureStudyFoley(int durationSeconds) {
+        String relativePath = "assets/audio/foley/study-room-foley.m4a";
+        Path workspace = Paths.get(properties.getWorkspace());
+        Path finalOutput = workspace.resolve(relativePath);
+
+        if (Files.exists(finalOutput)) {
+            List<AudioTrack> existing = audioLibraryService.listAllTracks().stream()
+                    .filter(t -> relativePath.equals(t.getFilePath()))
+                    .toList();
+            if (!existing.isEmpty()) {
+                return existing.get(0);
+            }
+        }
+
+        Path tempWav = null;
+        try {
+            tempWav = Files.createTempFile("agentforge-foley-", ".wav");
+            synthesizeStudyFoleyToWav(tempWav, durationSeconds, 909);
+            if (!qualityValidator.normalizeAndShape(tempWav, finalOutput, ThemeAudioProfile.RAINY_NIGHT_STUDY)) {
+                return null;
+            }
+            AudioQualityValidator.ValidationReport report = qualityValidator.validate(finalOutput);
+            if (!report.approved()) {
+                return null;
+            }
+
+            AudioTrack foley = new AudioTrack();
+            foley.setTitle("Study Room Foley (Writing, Pages, Laptop & Cat)");
+            foley.setArtist("AgentForge Procedural Engine");
+            foley.setType(AudioTrack.TrackType.SOUND_EFFECT);
+            foley.setTheme("ALL_SCENES");
+            foley.setFilePath(relativePath);
+            foley.setFileSizeBytes(Files.size(finalOutput));
+            foley.setDurationSeconds(durationSeconds);
+            foley.setFormat("m4a");
+            foley.setBitrate(192);
+            foley.setMood("cozy-room-realism");
+            foley.setGenre("foley");
+            foley.setCompatibleScenes("[\"*\"]");
+            foley.setEnergyLevel("LOW");
+            foley.setLicenseType(AudioTrack.LicenseType.SELF_GENERATED_CC0);
+            foley.setYoutubeMonetizationSafe(true);
+            foley.setCommercialUseAllowed(true);
+            foley.setLufs(report.integratedLufs());
+            foley.setTruePeakDb(report.truePeakDb());
+            foley.setQaApproved(true);
+            foley.setIsLoopable(true);
+            return audioLibraryService.registerTrack(foley);
+        } catch (Exception ex) {
+            log.warn("[ProceduralLofi] Foley generation skipped: {}", ex.getMessage());
+            return null;
+        } finally {
+            if (tempWav != null) {
+                try { Files.deleteIfExists(tempWav); } catch (IOException ignored) {}
+            }
+        }
+    }
+
+    private void synthesizeStudyFoleyToWav(Path wavPath, int durationSeconds, int seed) throws IOException {
+        int totalSamples = SAMPLE_RATE * durationSeconds;
+        Random rng = new Random(seed);
+        double penEnv = 0;
+        double pageEnv = 0;
+        double keyEnv = 0;
+        double b0 = 0, b1 = 0;
+
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(wavPath.toFile()), 65536))) {
+            writeWavHeader(out, totalSamples);
+            for (int n = 0; n < totalSamples; n++) {
+                double t = (double) n / SAMPLE_RATE;
+                double white = rng.nextDouble() * 2.0 - 1.0;
+                b0 = 0.96 * b0 + white * 0.08;
+                b1 = 0.85 * b1 + white * 0.15;
+                double paperNoise = b1 - b0;
+
+                // Soft cat purr (26 Hz + 52 Hz modulated by slow breathing LFO)
+                double catBreath = 0.55 + 0.45 * Math.sin(2.0 * Math.PI * 0.22 * t);
+                double catPurr = (Math.sin(2.0 * Math.PI * 26.0 * t) * 0.65
+                        + Math.sin(2.0 * Math.PI * 52.0 * t) * 0.35) * catBreath * 0.12;
+
+                // Pen writing strokes (active ~70% of the time in gentle rhythmic bursts)
+                if (n % (SAMPLE_RATE / 4) == 0 && (t % 10.0) < 7.0 && rng.nextDouble() < 0.72) {
+                    penEnv = 0.35 + rng.nextDouble() * 0.25;
+                }
+                double penSample = paperNoise * penEnv * 0.45;
+                penEnv *= 0.9994;
+
+                // Subtle laptop key taps (brief quiet bursts)
+                if (n % (SAMPLE_RATE / 6) == 0 && (t % 10.0) >= 7.0 && rng.nextDouble() < 0.45) {
+                    keyEnv = 0.45;
+                }
+                double keySample = (Math.sin(2.0 * Math.PI * 650.0 * t) * 0.35 + white * 0.65) * keyEnv * 0.14;
+                keyEnv *= 0.9965;
+
+                // Occasional page turn every ~18 seconds
+                if (n > SAMPLE_RATE && n % (SAMPLE_RATE * 18) == 0) {
+                    pageEnv = 0.70;
+                }
+                double pageSample = paperNoise * pageEnv * 0.55;
+                pageEnv *= 0.99985;
+
+                double roomFloor = b0 * 0.05;
+                double left = catPurr * 0.8 + penSample + keySample * 0.7 + pageSample + roomFloor;
+                double right = catPurr * 1.1 + penSample * 0.8 + keySample + pageSample * 0.9 + roomFloor;
+
+                left = Math.tanh(left * 0.9);
+                right = Math.tanh(right * 0.9);
+                writeShortLittleEndian(out, (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, left * 32767.0)));
+                writeShortLittleEndian(out, (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, right * 32767.0)));
             }
         }
     }

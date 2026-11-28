@@ -58,19 +58,35 @@ public class VideoProductionAgent implements Agent {
     ) {
         int durationMinutes = session.getDurationMinutes() != null ? session.getDurationMinutes() : 10;
         return produceStreamVideoSeconds(
-                session, scene, musicTracks, ambienceTrack, loopSeconds, durationMinutes * 60, enableTimer, null
+                session, scene, musicTracks, ambienceTrack, null, loopSeconds, durationMinutes * 60, enableTimer, null
+        );
+    }
+
+    public ProductionResult produceStreamVideoSeconds(
+            StreamSession session,
+            SceneProfile scene,
+            List<AudioTrack> musicTracks,
+            AudioTrack ambienceTrack,
+            int loopSeconds,
+            int totalSeconds,
+            boolean enableTimer,
+            String customOutputName
+    ) {
+        return produceStreamVideoSeconds(
+                session, scene, musicTracks, ambienceTrack, null, loopSeconds, totalSeconds, enableTimer, customOutputName
         );
     }
 
     /**
      * Produces a stream MP4 of exact {@code totalSeconds} duration using crossfade-stitched
-     * music tracks and continuous scene ambience underneath.
+     * softer music (48%), continuous scene ambience (30%), and audible character/room foley (22%).
      */
     public ProductionResult produceStreamVideoSeconds(
             StreamSession session,
             SceneProfile scene,
             List<AudioTrack> musicTracks,
             AudioTrack ambienceTrack,
+            AudioTrack foleyTrack,
             int loopSeconds,
             int totalSeconds,
             boolean enableTimer,
@@ -98,6 +114,9 @@ public class VideoProductionAgent implements Agent {
         Path ambienceFile = (ambienceTrack != null && ambienceTrack.getFilePath() != null)
                 ? workspace.resolve(ambienceTrack.getFilePath())
                 : null;
+        Path foleyFile = (foleyTrack != null && foleyTrack.getFilePath() != null)
+                ? workspace.resolve(foleyTrack.getFilePath())
+                : null;
 
         int width = session.getResolutionWidth() != null ? session.getResolutionWidth() : 1920;
         int height = session.getResolutionHeight() != null ? session.getResolutionHeight() : 1080;
@@ -118,13 +137,13 @@ public class VideoProductionAgent implements Agent {
             return new ProductionResult(false, null, "Base loop render failed: " + loopRes.error());
         }
 
-        double musicVol = scene.getMusicAmbienceMixPercent() > 0
-                ? scene.getMusicAmbienceMixPercent() / 100.0
-                : 0.70;
-        double ambienceVol = Math.max(0.0, 1.0 - musicVol);
+        // Softer music headroom so writing, pages, laptop, and cat foley remain clearly audible
+        double musicVol = 0.48;
+        double ambienceVol = 0.30;
+        double foleyVol = (foleyFile != null && Files.exists(foleyFile)) ? 0.22 : 0.0;
 
         FfmpegMediaService.ProcessResult audioRes = mediaService.stitchAndMixAudio(
-                musicFiles, ambienceFile, mixedAudioPath, musicVol, ambienceVol, totalSeconds
+                musicFiles, ambienceFile, foleyFile, mixedAudioPath, musicVol, ambienceVol, foleyVol, totalSeconds
         );
         if (!audioRes.success()) {
             return new ProductionResult(false, null, "Audio mix failed: " + audioRes.error());

@@ -134,15 +134,35 @@ public class FfmpegMediaService {
             double ambienceVolume,
             int targetSeconds
     ) {
+        return stitchAndMixAudio(musicTracks, ambienceTrack, null, outputAudio, musicVolume, ambienceVolume, 0.0, targetSeconds);
+    }
+
+    /**
+     * 3-bus audio mixer: crossfades distinct music tracks, layers weather ambience,
+     * and mixes audible character/room foley (writing, pages, laptop, cat) underneath.
+     */
+    public ProcessResult stitchAndMixAudio(
+            List<Path> musicTracks,
+            Path ambienceTrack,
+            Path foleyTrack,
+            Path outputAudio,
+            double musicVolume,
+            double ambienceVolume,
+            double foleyVolume,
+            int targetSeconds
+    ) {
         if (musicTracks == null || musicTracks.isEmpty()) {
             return new ProcessResult(false, -1, "", "At least one music track is required.");
         }
-        if (musicTracks.size() == 1) {
+
+        boolean hasAmbience = ambienceTrack != null && Files.exists(ambienceTrack);
+        boolean hasFoley = foleyTrack != null && Files.exists(foleyTrack) && foleyVolume > 0.0;
+
+        if (musicTracks.size() == 1 && !hasFoley) {
             return mixAudio(musicTracks.get(0), ambienceTrack, outputAudio, musicVolume, ambienceVolume, targetSeconds);
         }
 
         ensureParentDirectory(outputAudio);
-        boolean hasAmbience = ambienceTrack != null && Files.exists(ambienceTrack);
 
         List<String> cmd = new ArrayList<>();
         cmd.add(toolHealthService.getFfmpegPath());
@@ -153,32 +173,60 @@ public class FfmpegMediaService {
             cmd.add(track.toAbsolutePath().toString());
         }
 
-        int ambienceIdx = musicTracks.size();
+        int nextIdx = musicTracks.size();
+        int ambienceIdx = -1;
+        int foleyIdx = -1;
         if (hasAmbience) {
+            ambienceIdx = nextIdx++;
             cmd.add("-stream_loop");
             cmd.add("-1");
             cmd.add("-i");
             cmd.add(ambienceTrack.toAbsolutePath().toString());
         }
-
-        StringBuilder fc = new StringBuilder();
-        String prevLabel = "[0:a]";
-        for (int i = 1; i < musicTracks.size(); i++) {
-            String nextLabel = (i == musicTracks.size() - 1) ? "[stitched]" : "[cf" + i + "]";
-            fc.append(prevLabel)
-              .append("[").append(i).append(":a]")
-              .append("acrossfade=d=3:c1=tri:c2=tri")
-              .append(nextLabel)
-              .append(";");
-            prevLabel = nextLabel;
+        if (hasFoley) {
+            foleyIdx = nextIdx;
+            cmd.add("-stream_loop");
+            cmd.add("-1");
+            cmd.add("-i");
+            cmd.add(foleyTrack.toAbsolutePath().toString());
         }
 
-        if (hasAmbience) {
-            fc.append(String.format(
-                    "[stitched]aloop=loop=-1:size=2e+09,volume=%.2f[m];[%d:a]volume=%.2f[amb];[m][amb]amix=inputs=2:duration=first:dropout_transition=2[out]",
-                    musicVolume, ambienceIdx, ambienceVolume));
+        StringBuilder fc = new StringBuilder();
+        if (musicTracks.size() == 1) {
+            fc.append(String.format("[0:a]aloop=loop=-1:size=2e+09,volume=%.2f[m];", musicVolume));
         } else {
-            fc.append(String.format("[stitched]aloop=loop=-1:size=2e+09,volume=%.2f[out]", musicVolume));
+            String prevLabel = "[0:a]";
+            for (int i = 1; i < musicTracks.size(); i++) {
+                String nextLabel = (i == musicTracks.size() - 1) ? "[stitched]" : "[cf" + i + "]";
+                fc.append(prevLabel)
+                  .append("[").append(i).append(":a]")
+                  .append("acrossfade=d=3:c1=tri:c2=tri")
+                  .append(nextLabel)
+                  .append(";");
+                prevLabel = nextLabel;
+            }
+            fc.append(String.format("[stitched]aloop=loop=-1:size=2e+09,volume=%.2f[m];", musicVolume));
+        }
+
+        StringBuilder mixInputs = new StringBuilder("[m]");
+        int busCount = 1;
+        if (hasAmbience) {
+            fc.append(String.format("[%d:a]volume=%.2f[amb];", ambienceIdx, ambienceVolume));
+            mixInputs.append("[amb]");
+            busCount++;
+        }
+        if (hasFoley) {
+            fc.append(String.format("[%d:a]volume=%.2f[fol];", foleyIdx, foleyVolume));
+            mixInputs.append("[fol]");
+            busCount++;
+        }
+
+        if (busCount > 1) {
+            fc.append(mixInputs)
+              .append("amix=inputs=").append(busCount)
+              .append(":duration=first:dropout_transition=2:normalize=0[out]");
+        } else {
+            fc.append("[m]acopy[out]");
         }
 
         cmd.add("-filter_complex");

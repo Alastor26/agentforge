@@ -237,10 +237,14 @@ public class ProductionPipelineService {
                 .filter(t -> t.getType() == AudioTrack.TrackType.AMBIENCE)
                 .findFirst()
                 .orElse(null);
+        AudioTrack foley = safeTracks.stream()
+                .filter(t -> t.getType() == AudioTrack.TrackType.SOUND_EFFECT)
+                .findFirst()
+                .orElse(null);
 
         String previewName = "homeboy-" + sceneId + "-preview-" + durationSeconds + "s";
         VideoProductionAgent.ProductionResult prodResult = videoProductionAgent.produceStreamVideoSeconds(
-                stream, scene, musicTracks, ambience, 15, durationSeconds, enableTimer, previewName
+                stream, scene, musicTracks, ambience, foley, 15, durationSeconds, enableTimer, previewName
         );
         if (!prodResult.success()) {
             return new MediaProductionOutcome(false, null, null, prodResult.errorMessage());
