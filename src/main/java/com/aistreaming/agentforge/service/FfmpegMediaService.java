@@ -133,14 +133,30 @@ public class FfmpegMediaService {
             boolean enableTimer,
             int fps
     ) {
+        return assembleStreamVideoSeconds(videoLoop, audioTrack, outputVideo, durationMinutes * 60, enableTimer, fps);
+    }
+
+    /**
+     * Assembles a video file of exact {@code totalSeconds} duration with sample-accurate A/V sync
+     * and an optional elapsed study timer overlay.
+     */
+    public ProcessResult assembleStreamVideoSeconds(
+            Path videoLoop,
+            Path audioTrack,
+            Path outputVideo,
+            int totalSeconds,
+            boolean enableTimer,
+            int fps
+    ) {
         ensureParentDirectory(outputVideo);
-        int totalSeconds = durationMinutes * 60;
 
         List<String> cmd = new ArrayList<>();
         cmd.add(toolHealthService.getFfmpegPath());
         cmd.add("-y");
 
-        // Loop video input
+        // Loop video input with clean PTS generation for drift-free looping
+        cmd.add("-fflags");
+        cmd.add("+genpts");
         cmd.add("-stream_loop");
         cmd.add("-1");
         cmd.add("-i");
@@ -154,11 +170,16 @@ public class FfmpegMediaService {
 
         // Visual filters (Elapsed study timer in bottom right: hh:mm:ss)
         if (enableTimer) {
+            String fontOption = resolveDrawtextFontOption();
             cmd.add("-vf");
-            cmd.add("drawtext=text='%{pts\\:gmtime\\:0\\:%H\\\\\\:%M\\\\\\:%S}':" +
+            cmd.add("drawtext=" + fontOption + "text='%{pts\\:gmtime\\:0\\:%H\\\\\\:%M\\\\\\:%S}':" +
                     "x=w-tw-40:y=h-th-30:" +
                     "fontcolor=white@0.65:fontsize=28:box=1:boxcolor=black@0.35:boxborderw=8");
         }
+
+        // Keep audio timestamps locked to video start (prevents A/V drift on long loops)
+        cmd.add("-af");
+        cmd.add("aresample=async=1:first_pts=0");
 
         cmd.add("-t");
         cmd.add(String.valueOf(totalSeconds));
@@ -168,6 +189,10 @@ public class FfmpegMediaService {
         cmd.add("veryfast");
         cmd.add("-b:v");
         cmd.add("4500k");
+        cmd.add("-fps_mode");
+        cmd.add("cfr");
+        cmd.add("-r");
+        cmd.add(String.valueOf(fps));
         cmd.add("-g");
         cmd.add(String.valueOf(fps * 2)); // 2s GOP keyframe interval for YouTube Live
         cmd.add("-c:a");
@@ -176,14 +201,17 @@ public class FfmpegMediaService {
         cmd.add("192k");
         cmd.add("-pix_fmt");
         cmd.add("yuv420p");
+        cmd.add("-movflags");
+        cmd.add("+faststart");
         cmd.add(outputVideo.toAbsolutePath().toString());
 
-        log.info("[FfmpegMedia] Assembling full {}m stream video to: {}", durationMinutes, outputVideo);
-        return executeCommand(cmd, Math.max(300, durationMinutes * 15));
+        log.info("[FfmpegMedia] Assembling {}s stream video ({}fps, timer={}) to: {}",
+                totalSeconds, fps, enableTimer, outputVideo);
+        return executeCommand(cmd, Math.max(300, totalSeconds / 4));
     }
 
     /**
-     * Probes media metadata using ffprobe.
+     * Probes media metadata using ffprobe, matching codecs strictly by stream type.
      */
     public MediaProbeResult probeMedia(Path mediaPath) {
         if (!Files.exists(mediaPath)) {
@@ -194,7 +222,7 @@ public class FfmpegMediaService {
                 toolHealthService.getFfprobePath(),
                 "-v", "error",
                 "-show_entries", "format=duration:stream=width,height,codec_name,codec_type",
-                "-of", "default=noprint_wrappers=1",
+                "-of", "default=noprint_wrappers=0",
                 mediaPath.toAbsolutePath().toString()
         );
 
@@ -209,31 +237,68 @@ public class FfmpegMediaService {
         String videoCodec = "none";
         String audioCodec = "none";
 
-        for (String line : result.output().split("\r?\n")) {
-            line = line.trim();
-            if (line.startsWith("duration=")) {
+        boolean inStream = false;
+        String streamCodec = null;
+        String streamType = null;
+        int streamWidth = 0;
+        int streamHeight = 0;
+
+        for (String rawLine : result.output().split("\r?\n")) {
+            String line = rawLine.trim();
+            if ("[STREAM]".equals(line)) {
+                inStream = true;
+                streamCodec = null;
+                streamType = null;
+                streamWidth = 0;
+                streamHeight = 0;
+            } else if ("[/STREAM]".equals(line)) {
+                if (inStream && "video".equalsIgnoreCase(streamType)) {
+                    if (streamCodec != null && "none".equals(videoCodec)) {
+                        videoCodec = streamCodec;
+                    }
+                    if (streamWidth > 0) width = streamWidth;
+                    if (streamHeight > 0) height = streamHeight;
+                } else if (inStream && "audio".equalsIgnoreCase(streamType)) {
+                    if (streamCodec != null && "none".equals(audioCodec)) {
+                        audioCodec = streamCodec;
+                    }
+                }
+                inStream = false;
+            } else if (line.startsWith("duration=")) {
                 try {
                     duration = Double.parseDouble(line.substring("duration=".length()));
                 } catch (NumberFormatException ignored) {}
-            } else if (line.startsWith("width=")) {
+            } else if (inStream && line.startsWith("width=")) {
                 try {
-                    width = Integer.parseInt(line.substring("width=".length()));
+                    streamWidth = Integer.parseInt(line.substring("width=".length()));
                 } catch (NumberFormatException ignored) {}
-            } else if (line.startsWith("height=")) {
+            } else if (inStream && line.startsWith("height=")) {
                 try {
-                    height = Integer.parseInt(line.substring("height=".length()));
+                    streamHeight = Integer.parseInt(line.substring("height=".length()));
                 } catch (NumberFormatException ignored) {}
-            } else if (line.startsWith("codec_name=")) {
-                String codec = line.substring("codec_name=".length());
-                if ("none".equals(videoCodec)) {
-                    videoCodec = codec;
-                } else if ("none".equals(audioCodec)) {
-                    audioCodec = codec;
-                }
+            } else if (inStream && line.startsWith("codec_name=")) {
+                streamCodec = line.substring("codec_name=".length());
+            } else if (inStream && line.startsWith("codec_type=")) {
+                streamType = line.substring("codec_type=".length());
             }
         }
 
         return new MediaProbeResult(true, duration, width, height, videoCodec, audioCodec, null);
+    }
+
+    private String resolveDrawtextFontOption() {
+        List<String> candidates = List.of(
+                "C:/Windows/Fonts/segoeui.ttf",
+                "C:/Windows/Fonts/arial.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        );
+        for (String candidate : candidates) {
+            if (Files.exists(Paths.get(candidate))) {
+                String escaped = candidate.replace(":", "\\:");
+                return "fontfile='" + escaped + "':";
+            }
+        }
+        return "";
     }
 
     private void ensureParentDirectory(Path filePath) {

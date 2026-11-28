@@ -145,16 +145,22 @@ character:
   description: >
     Dark-haired male student, over-ear headphones, navy sweatshirt,
     wristwatch, writing in an open notebook. Side profile / three-quarter view.
-    Calm, focused expression — not sleepy, not stressed.
+    Alive, relatable expression — calm, focused, and slightly dreamy (not sleepy, not stressed).
   consistency: strict
   animations:
-    - blinking (every 3-5 sec)
-    - breathing (continuous, subtle)
-    - writing (70% of time)
-    - head subtle movement (every 30-60 sec)
-    - page turn (every 8-12 min)
-    - sip from mug (every 15-20 min)
-    - posture adjust (every 20-30 min)
+    - blinking (natural, every 3-5 sec)
+    - breathing (continuous, subtle chest & shoulder rise)
+    - writing (70% of time, natural hand/pen glide)
+    - dreamy_window_glance (occasional calm look toward window, every 45-75 sec)
+    - page_turn (every 8-12 min)
+    - sip_from_mug (every 15-20 min)
+    - posture_adjust (every 20-30 min)
+  companion_cat:
+    present: true
+    animations:
+      - slow_breathing (continuous)
+      - ear_twitch (every 2-4 min)
+      - tail_curl_or_stretch (every 10-15 min)
 
 # ============================================================
 # OVERLAYS
@@ -215,9 +221,12 @@ technical:
 publishing:
   platform: YouTube
   channel_name: "Home Boy"
+  channel_handle: "@HomeBoy-04G"
   channel_id: "UC_dO3Gm0xf5nHG3-3KD_yfQ"
-  channel_url: "https://www.youtube.com/channel/UC_dO3Gm0xf5nHG3-3KD_yfQ"
+  channel_url: "https://www.youtube.com/@HomeBoy-04G"
   channel_logo: "assets/characters/homeboy_channel_logo.jpg"
+  channel_banner: "assets/characters/homeboy_channel_banner.jpg"
+  channel_watermark: "assets/characters/homeboy_watermark.jpg"
   schedule: "Peak study hours — Sun-Wed 17:00 IST, Sat 10:00 IST (confirmable)"
   visibility: PUBLIC
   approval_required: true  # explicit user sign-off before going live

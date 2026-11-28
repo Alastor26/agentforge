@@ -1,0 +1,24 @@
+# 10-Minute End-to-End Test Stream Profile
+# Purpose: Quick validation of A/V sync, time-aware scene selection, timer overlay, and QA before full 2-hour streams.
+
+stream:
+  id: test-stream-10min
+  name: "Home Boy — 10-Minute Test Study Session"
+  base_profile: "config/stream-study-session-01.yml"
+  target_platform: YOUTUBE
+  channel_url: "https://www.youtube.com/@HomeBoy-04G"
+  duration_minutes: 10
+  visibility: UNLISTED   # Safe unlisted test before public 2-hour launch
+  approval_required: true
+
+technical:
+  resolution: "1920x1080"
+  frame_rate: 30
+  video_codec: H264
+  audio_codec: AAC
+  video_bitrate_kbps: 4500
+  audio_bitrate_kbps: 192
+  keyframe_interval_sec: 2
+  av_sync: "CFR + genpts + aresample async=1:first_pts=0"
+  elapsed_timer_overlay: true
+  base_loop_seconds: 15

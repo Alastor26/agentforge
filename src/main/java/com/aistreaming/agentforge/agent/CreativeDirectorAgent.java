@@ -43,13 +43,15 @@ public class CreativeDirectorAgent implements Agent {
                         .reduce((a, b) -> a + ", " + b)
                         .orElse("Home Boy");
 
+        String animationRealismSpec = "Alive, relatable human & cat motion: subtle breathing, natural blinks, dreamy calm gaze, realistic pen strokes/page turns/mug sips, plus gentle cat breathing, ear twitch & tail curl";
         String overlaySpec = "Minimal Lofi Girl layout: clean screen with subtle elapsed study timer in bottom-right";
         String briefText = String.format(
-                "Scene '%s' (%s). Lighting: %s. Cast: %s. %s",
+                "Scene '%s' (%s). Lighting: %s. Cast: %s. Motion: %s. %s",
                 scene.getDisplayName(),
                 scene.getWeatherEffect(),
                 scene.getLightingDescription(),
                 castSummary,
+                animationRealismSpec,
                 overlaySpec
         );
 
