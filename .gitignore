@@ -1,0 +1,61 @@
+# Java
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+
+# Maven
+.mvn/wrapper/maven-wrapper.jar
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+
+# Spring Boot
+spring-shell.log
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+
+# Output (rendered video — do not commit large media)
+output/
+
+# Secrets and credentials — NEVER commit these
+*.env
+.env
+application-secrets.properties
+secrets.yml
+secrets.yaml
+**/secret*
+**/credential*
+*.key
+*.pem
+
+# Large assets — manage separately
+assets/audio/*.mp3
+assets/audio/*.wav
+assets/audio/*.flac
+assets/backgrounds/*.png
+assets/backgrounds/*.jpg
+assets/characters/*.png
+assets/characters/*.jpg
+assets/animations/*.mp4
+assets/animations/*.gif
