@@ -380,42 +380,44 @@ public class ProceduralLofiEngine {
                 double chordEnv = Math.min(1.0, (n % samplesPerBar) / (SAMPLE_RATE * 0.04))
                         * (0.78 + 0.22 * Math.exp(-beatInChord * 0.45));
 
-                // 1. Pink noise ambience + vinyl crackle
+                // 1. Pink noise (used for ambience-only stems and dusty drum brushes — music tracks stay clean & warm)
                 double white = rng.nextDouble() * 2.0 - 1.0;
                 b0 = 0.997 * b0 + white * 0.029;
                 b1 = 0.985 * b1 + white * 0.032;
                 b2 = 0.950 * b2 + white * 0.048;
                 double pink = (b0 + b1 + b2) * 0.25;
 
-                double rainLfo = 0.80 + 0.20 * Math.sin(2.0 * Math.PI * 0.06 * t);
-                double crackle = (rng.nextDouble() < 0.0002) ? (rng.nextDouble() * 0.06 - 0.03) : 0.0;
-                double ambienceSample = pink * rainLfo * (ambienceOnly ? 0.28 : 0.06) + crackle;
+                double rainLfo = 0.85 + 0.15 * Math.sin(2.0 * Math.PI * 0.05 * t);
+                double ambienceSample = ambienceOnly ? (pink * rainLfo * 0.25) : 0.0;
 
                 double left = ambienceSample;
-                double right = ambienceSample * 0.96 + (rng.nextDouble() * 0.004 - 0.002);
+                double right = ambienceSample * 0.96;
 
                 if (!ambienceOnly) {
-                    // 2. Rhodes Electric Piano Chords (warm stereo detuned harmonics)
+                    // Subtle analog tape wow/flutter for warm Lofi Girl nostalgia
+                    double tapeWow = 1.0 + 0.0016 * Math.sin(2.0 * Math.PI * 0.35 * t);
+
+                    // 2. Warm Felt Rhodes Chords (soft stereo detuned harmonics)
                     double rhodesL = 0;
                     double rhodesR = 0;
                     for (int c = 0; c < chord.length; c++) {
-                        double freq = midiToFreq(chord[c]);
-                        double wL = 2.0 * Math.PI * (freq - 0.35) * t;
-                        double wR = 2.0 * Math.PI * (freq + 0.35) * t;
-                        rhodesL += Math.sin(wL) * 0.65 + Math.sin(2.0 * wL) * 0.16 + Math.sin(3.0 * wL) * 0.04;
-                        rhodesR += Math.sin(wR) * 0.65 + Math.sin(2.0 * wR) * 0.16 + Math.sin(3.0 * wR) * 0.04;
+                        double freq = midiToFreq(chord[c]) * tapeWow;
+                        double wL = 2.0 * Math.PI * (freq - 0.28) * t;
+                        double wR = 2.0 * Math.PI * (freq + 0.28) * t;
+                        rhodesL += Math.sin(wL) * 0.72 + Math.sin(2.0 * wL) * 0.12;
+                        rhodesR += Math.sin(wR) * 0.72 + Math.sin(2.0 * wR) * 0.12;
                     }
-                    double tremolo = 0.90 + 0.10 * Math.sin(2.0 * Math.PI * 3.2 * t);
-                    left += (rhodesL / chord.length) * chordEnv * tremolo * 0.38;
-                    right += (rhodesR / chord.length) * chordEnv * tremolo * 0.38;
+                    double tremolo = 0.93 + 0.07 * Math.sin(2.0 * Math.PI * 2.4 * t);
+                    left += (rhodesL / chord.length) * chordEnv * tremolo * 0.44;
+                    right += (rhodesR / chord.length) * chordEnv * tremolo * 0.44;
 
                     // 3. Mellow Sub-Bass
-                    double bassFreq = midiToFreq(chord[0] - 12);
-                    double bass = Math.sin(2.0 * Math.PI * bassFreq * t) * chordEnv * 0.24;
+                    double bassFreq = midiToFreq(chord[0] - 12) * tapeWow;
+                    double bass = Math.sin(2.0 * Math.PI * bassFreq * t) * chordEnv * 0.26;
                     left += bass;
                     right += bass;
 
-                    // 4. Sequenced step triggers (8th notes with swing)
+                    // 4. Sequenced step triggers (8th notes with relaxed lofi feel)
                     int currentStep = (int) ((n / samplesPerBeat) * 2.0);
                     if (currentStep != lastStep) {
                         lastStep = currentStep;
@@ -429,41 +431,41 @@ public class ProceduralLofiEngine {
                             if (stepInBar == 2 || stepInBar == 6) {
                                 snareEnv = 1.0;
                             }
-                            if (stepInBar % 2 == 1 || rng.nextDouble() < 0.35) {
-                                hatEnv = 0.65;
+                            if (stepInBar % 2 == 1) {
+                                hatEnv = 0.45;
                             }
                         }
 
-                        // Sparse dreamy top melody
-                        if (rng.nextDouble() < 0.28) {
+                        // Gentle, sparse dreamy top melody
+                        if (rng.nextDouble() < 0.16) {
                             int offset = PENTATONIC_OFFSETS[rng.nextInt(PENTATONIC_OFFSETS.length)];
                             melFreq = midiToFreq(rootMidi + 12 + offset);
-                            melEnv = 0.85;
+                            melEnv = 0.70;
                         }
                     }
 
-                    // Dreamy melody + echo
-                    double melSample = Math.sin(2.0 * Math.PI * melFreq * t) * melEnv * 0.11;
-                    melEnv *= 0.99982;
+                    // Dreamy felt melody + warm room echo
+                    double melSample = Math.sin(2.0 * Math.PI * melFreq * tapeWow * t) * melEnv * 0.09;
+                    melEnv *= 0.99986;
                     double delayed = melDelay[melDelayIdx];
-                    melDelay[melDelayIdx] = melSample + delayed * 0.35;
+                    melDelay[melDelayIdx] = melSample + delayed * 0.42;
                     melDelayIdx = (melDelayIdx + 1) % melDelay.length;
-                    left += melSample * 0.8 + delayed * 0.45;
-                    right += melSample * 0.5 + delayed * 0.65;
+                    left += melSample * 0.75 + delayed * 0.50;
+                    right += melSample * 0.55 + delayed * 0.65;
 
-                    // 5. Boom-Bap Drums
+                    // 5. Ultra-soft Dusty Percussion (pink-noise brushes, zero harsh white-noise hiss)
                     if (theme.isDrumsEnabled()) {
-                        double kFreq = 44.0 + 75.0 * kickEnv;
+                        double kFreq = 42.0 + 62.0 * kickEnv;
                         kickPhase += 2.0 * Math.PI * kFreq / SAMPLE_RATE;
-                        double kickSample = Math.sin(kickPhase) * kickEnv * 0.34;
-                        kickEnv *= 0.99935;
+                        double kickSample = Math.sin(kickPhase) * kickEnv * 0.26;
+                        kickEnv *= 0.9993;
 
-                        double snareSample = ((rng.nextDouble() * 2.0 - 1.0) * 0.65
-                                + Math.sin(2.0 * Math.PI * 185.0 * t) * 0.35) * snareEnv * 0.18;
-                        snareEnv *= 0.9992;
+                        double snareSample = (pink * 0.55 + Math.sin(2.0 * Math.PI * 165.0 * t) * 0.45)
+                                * snareEnv * 0.10;
+                        snareEnv *= 0.9990;
 
-                        double hatSample = (rng.nextDouble() * 2.0 - 1.0) * hatEnv * 0.06;
-                        hatEnv *= 0.9975;
+                        double hatSample = pink * hatEnv * 0.03;
+                        hatEnv *= 0.9972;
 
                         left += kickSample + snareSample + hatSample;
                         right += kickSample + snareSample + hatSample;

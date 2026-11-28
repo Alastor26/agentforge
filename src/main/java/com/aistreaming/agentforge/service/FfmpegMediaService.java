@@ -33,7 +33,12 @@ public class FfmpegMediaService {
     }
 
     /**
-     * Builds a seamless base looping video from a static artwork or short animation segment.
+     * Builds a cinematic, multi-angle animated base loop from a scene artwork:
+     * - If {@code durationSeconds >= 10}: smooth crossfaded cuts between
+     *   (1) Wide Room Establishing Shot with gentle breathing drift,
+     *   (2) Medium Desk & Character Focus Shot, and
+     *   (3) Cozy Window & Sleeping Cat Shot, plus subtle warm lamp vignette.
+     * - For short test clips (< 10s): smooth breathing vignette loop.
      */
     public ProcessResult createVideoLoop(
             Path inputVisual,
@@ -48,15 +53,49 @@ public class FfmpegMediaService {
         List<String> cmd = new ArrayList<>();
         cmd.add(toolHealthService.getFfmpegPath());
         cmd.add("-y"); // overwrite output
-        cmd.add("-loop");
-        cmd.add("1");
-        cmd.add("-i");
-        cmd.add(inputVisual.toAbsolutePath().toString());
-        cmd.add("-t");
-        cmd.add(String.valueOf(durationSeconds));
-        cmd.add("-vf");
-        cmd.add(String.format("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-                width, height, width, height));
+
+        if (durationSeconds >= 10) {
+            int seg1 = Math.max(4, durationSeconds / 3 + 1);
+            int seg2 = Math.max(4, durationSeconds / 3 + 1);
+            int seg3 = Math.max(4, durationSeconds - seg1 - seg2 + 3);
+            double fade = 1.2;
+            double offset1 = seg1 - fade;
+            double offset2 = offset1 + seg2 - fade;
+
+            cmd.add("-loop"); cmd.add("1"); cmd.add("-t"); cmd.add(String.valueOf(seg1)); cmd.add("-i"); cmd.add(inputVisual.toAbsolutePath().toString());
+            cmd.add("-loop"); cmd.add("1"); cmd.add("-t"); cmd.add(String.valueOf(seg2)); cmd.add("-i"); cmd.add(inputVisual.toAbsolutePath().toString());
+            cmd.add("-loop"); cmd.add("1"); cmd.add("-t"); cmd.add(String.valueOf(seg3)); cmd.add("-i"); cmd.add(inputVisual.toAbsolutePath().toString());
+
+            // 3 distinct camera framings with subtle breathing drift + cozy lamp vignette
+            String baseScale = String.format(
+                    "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1",
+                    width, height, width, height);
+            String v0 = String.format("[0:v]%s,zoompan=z='1+0.025*sin(PI*on/%d)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=%dx%d:fps=%d,vignette=PI/6[v0];",
+                    baseScale, seg1 * fps, width, height, fps);
+            String v1 = String.format("[1:v]%s,crop=iw*0.86:ih*0.86:iw*0.04:ih*0.08,scale=%d:%d,zoompan=z='1.01+0.02*on/%d':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=%dx%d:fps=%d,vignette=PI/6[v1];",
+                    baseScale, width, height, seg2 * fps, width, height, fps);
+            String v2 = String.format("[2:v]%s,crop=iw*0.84:ih*0.84:iw*0.16:ih*0.08,scale=%d:%d,zoompan=z='1.03-0.02*on/%d':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=%dx%d:fps=%d,vignette=PI/6[v2];",
+                    baseScale, width, height, seg3 * fps, width, height, fps);
+            String xf = String.format(
+                    "[v0][v1]xfade=transition=fade:duration=%.1f:offset=%.1f[vx];[vx][v2]xfade=transition=fade:duration=%.1f:offset=%.1f,trim=duration=%d,setpts=PTS-STARTPTS,format=yuv420p[out]",
+                    fade, offset1, fade, offset2, durationSeconds);
+
+            cmd.add("-filter_complex");
+            cmd.add(v0 + v1 + v2 + xf);
+            cmd.add("-map");
+            cmd.add("[out]");
+        } else {
+            cmd.add("-loop");
+            cmd.add("1");
+            cmd.add("-i");
+            cmd.add(inputVisual.toAbsolutePath().toString());
+            cmd.add("-t");
+            cmd.add(String.valueOf(durationSeconds));
+            cmd.add("-vf");
+            cmd.add(String.format("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,vignette=PI/6,format=yuv420p",
+                    width, height, width, height));
+        }
+
         cmd.add("-c:v");
         cmd.add("libx264");
         cmd.add("-r");
@@ -65,8 +104,8 @@ public class FfmpegMediaService {
         cmd.add("yuv420p");
         cmd.add(outputMp4.toAbsolutePath().toString());
 
-        log.info("[FfmpegMedia] Rendering base video loop ({}s @ {}x{}): {}", durationSeconds, width, height, outputMp4);
-        return executeCommand(cmd, 120);
+        log.info("[FfmpegMedia] Rendering animated multi-angle loop ({}s @ {}x{}): {}", durationSeconds, width, height, outputMp4);
+        return executeCommand(cmd, 180);
     }
 
     /**

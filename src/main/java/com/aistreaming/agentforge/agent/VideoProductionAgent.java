@@ -137,10 +137,10 @@ public class VideoProductionAgent implements Agent {
             return new ProductionResult(false, null, "Base loop render failed: " + loopRes.error());
         }
 
-        // Soothing study balance: warm music leads (82%), gentle rain ambience (12%), ultra-subtle room texture (6%)
-        double musicVol = 0.82;
+        // Soothing Lofi-Girl balance: warm music leads (88%), ultra-gentle rain ambience (12%), zero distracting foley noise
+        double musicVol = 0.88;
         double ambienceVol = 0.12;
-        double foleyVol = (foleyFile != null && Files.exists(foleyFile)) ? 0.06 : 0.0;
+        double foleyVol = 0.0;
 
         FfmpegMediaService.ProcessResult audioRes = mediaService.stitchAndMixAudio(
                 musicFiles, ambienceFile, foleyFile, mixedAudioPath, musicVol, ambienceVol, foleyVol, totalSeconds
