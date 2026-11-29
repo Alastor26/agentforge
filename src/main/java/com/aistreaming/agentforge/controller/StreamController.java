@@ -121,6 +121,20 @@ public class StreamController {
         return pipelineService.approveStream(id);
     }
 
+    @PostMapping("/streams/{id}/schedule")
+    public StreamSession scheduleExact(
+            @PathVariable Long id,
+            @RequestParam LocalDateTime targetTime,
+            @RequestParam(defaultValue = "PREMIERE") StreamSession.PublishMode mode
+    ) {
+        return pipelineService.scheduleExactExecution(id, targetTime, mode);
+    }
+
+    @GetMapping("/streams/{id}/metadata")
+    public ProductionPipelineService.YoutubeMetadataBundle getStreamMetadata(@PathVariable Long id) {
+        return pipelineService.buildMetadataForStream(id);
+    }
+
     @GetMapping("/streams/{id}/broadcast-readiness")
     public StreamingAgent.BroadcastReadiness broadcastReadiness(@PathVariable Long id) {
         return pipelineService.checkBroadcastReadiness(id);

@@ -51,4 +51,11 @@ class StreamTitleAndSchedulerTest {
         assertEquals(DayOfWeek.SATURDAY, recommended.getDayOfWeek());
         assertEquals(17, recommended.getHour());
     }
+
+    @Test
+    void respectsExactRequestedTimeWhenLockEnabled() {
+        LocalDateTime exactThursday = LocalDateTime.of(2026, 11, 26, 13, 45);
+        LocalDateTime resolved = scheduler.resolveExactOrRecommendedStart(exactThursday, true);
+        assertEquals(exactThursday, resolved);
+    }
 }

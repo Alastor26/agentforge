@@ -6,6 +6,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * AgentForge — AI Streaming Platform
@@ -14,6 +15,7 @@ import org.springframework.context.event.EventListener;
  * Coordinates multi-agent workflows for stream production and broadcasting.
  */
 @SpringBootApplication
+@EnableScheduling
 public class AgentForgeApplication {
 
     private static final Logger log = LoggerFactory.getLogger(AgentForgeApplication.class);

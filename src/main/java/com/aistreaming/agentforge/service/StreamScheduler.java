@@ -58,6 +58,19 @@ public class StreamScheduler {
     );
 
     /**
+     * Honors an explicit user-requested target time verbatim (no nudging) when {@code respectExactTime}
+     * is true; falls back to {@link #recommendGoLiveTime(LocalDateTime)} only when no exact time was given.
+     */
+    public LocalDateTime resolveExactOrRecommendedStart(LocalDateTime explicitTargetTime, boolean respectExactTime) {
+        if (explicitTargetTime != null && respectExactTime) {
+            log.info("[Scheduler] Locking EXACT user-requested execution time: {}",
+                    explicitTargetTime.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+            return explicitTargetTime;
+        }
+        return recommendGoLiveTime(explicitTargetTime != null ? explicitTargetTime : LocalDateTime.now());
+    }
+
+    /**
      * Calculate the recommended go-live time for a stream.
      * Returns a LocalDateTime adjusted to hit the 5 PM prime wave.
      *

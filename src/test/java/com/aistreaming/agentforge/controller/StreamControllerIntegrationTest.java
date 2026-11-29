@@ -8,6 +8,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
@@ -46,5 +47,20 @@ class StreamControllerIntegrationTest {
         mockMvc.perform(get("/api/audio/library"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray());
+
+        mockMvc.perform(post("/api/streams/1/schedule")
+                        .param("targetTime", "2026-11-26T21:15:00")
+                        .param("mode", "PREMIERE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scheduledStart").value("2026-11-26T21:15:00"))
+                .andExpect(jsonPath("$.publishMode").value("PREMIERE"))
+                .andExpect(jsonPath("$.exactTimeLock").value(true));
+
+        mockMvc.perform(get("/api/streams/1/metadata"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").isNotEmpty())
+                .andExpect(jsonPath("$.description").isNotEmpty())
+                .andExpect(jsonPath("$.thumbnailFilePath").isNotEmpty())
+                .andExpect(jsonPath("$.hashtags").isArray());
     }
 }

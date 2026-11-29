@@ -6,6 +6,7 @@ import com.aistreaming.agentforge.agent.ProductionPlan;
 import com.aistreaming.agentforge.agent.QualityAssuranceAgent;
 import com.aistreaming.agentforge.agent.StreamingAgent;
 import com.aistreaming.agentforge.agent.VideoProductionAgent;
+import com.aistreaming.agentforge.config.AgentForgeProperties;
 import com.aistreaming.agentforge.model.AudioTrack;
 import com.aistreaming.agentforge.model.PipelineStage;
 import com.aistreaming.agentforge.model.SceneProfile;
@@ -17,12 +18,15 @@ import com.aistreaming.agentforge.repository.StreamCharacterRepository;
 import com.aistreaming.agentforge.repository.StreamSessionRepository;
 import com.aistreaming.agentforge.service.AudioLibraryService;
 import com.aistreaming.agentforge.service.StreamScheduler;
+import com.aistreaming.agentforge.service.StreamTitleGenerator;
 import com.aistreaming.agentforge.service.TimeAwareSceneSelector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
@@ -31,7 +35,7 @@ import java.util.List;
 
 /**
  * Coordinates persisted stream creation, stage initialization, planning handoffs,
- * and stage-level failure recovery using {@link ProductionSupervisor}.
+ * bundled YouTube metadata generation, exact-time scheduling, and recovery via {@link ProductionSupervisor}.
  */
 @Service
 public class ProductionPipelineService {
@@ -47,10 +51,12 @@ public class ProductionPipelineService {
     private final CreativeDirectorAgent creativeDirectorAgent;
     private final TimeAwareSceneSelector sceneSelector;
     private final StreamScheduler streamScheduler;
+    private final StreamTitleGenerator titleGenerator;
     private final AudioLibraryService audioLibraryService;
     private final VideoProductionAgent videoProductionAgent;
     private final QualityAssuranceAgent qaAgent;
     private final StreamingAgent streamingAgent;
+    private final AgentForgeProperties properties;
 
     public ProductionPipelineService(
             StreamSessionRepository streamRepository,
@@ -62,10 +68,12 @@ public class ProductionPipelineService {
             CreativeDirectorAgent creativeDirectorAgent,
             TimeAwareSceneSelector sceneSelector,
             StreamScheduler streamScheduler,
+            StreamTitleGenerator titleGenerator,
             AudioLibraryService audioLibraryService,
             VideoProductionAgent videoProductionAgent,
             QualityAssuranceAgent qaAgent,
-            StreamingAgent streamingAgent
+            StreamingAgent streamingAgent,
+            AgentForgeProperties properties
     ) {
         this.streamRepository = streamRepository;
         this.stageRepository = stageRepository;
@@ -76,10 +84,12 @@ public class ProductionPipelineService {
         this.creativeDirectorAgent = creativeDirectorAgent;
         this.sceneSelector = sceneSelector;
         this.streamScheduler = streamScheduler;
+        this.titleGenerator = titleGenerator;
         this.audioLibraryService = audioLibraryService;
         this.videoProductionAgent = videoProductionAgent;
         this.qaAgent = qaAgent;
         this.streamingAgent = streamingAgent;
+        this.properties = properties;
     }
 
     /**
@@ -99,7 +109,7 @@ public class ProductionPipelineService {
 
     /**
      * Executes REQUIREMENTS validation and PLANNING for a stream session,
-     * selecting the time-aware scene and generating a structured {@link ProductionPlan}.
+     * honoring explicit target times without nudging when provided.
      */
     @Transactional
     public PlanningOutcome planStream(Long streamId, LocalDateTime targetStartTime) {
@@ -122,11 +132,9 @@ public class ProductionPipelineService {
         stageRepository.save(reqStage);
 
         supervisor.advance(stream, planStage);
-        LocalDateTime effectiveStart = targetStartTime != null
-                ? targetStartTime
-                : (stream.getScheduledStart() != null
-                    ? stream.getScheduledStart()
-                    : streamScheduler.recommendGoLiveTime(LocalDateTime.now()));
+        LocalDateTime candidateTime = targetStartTime != null ? targetStartTime : stream.getScheduledStart();
+        boolean respectExact = candidateTime != null && !Boolean.FALSE.equals(stream.getExactTimeLock());
+        LocalDateTime effectiveStart = streamScheduler.resolveExactOrRecommendedStart(candidateTime, respectExact);
 
         String sceneProfileId = sceneSelector.selectSceneProfileId(effectiveStart);
         SceneProfile scene = sceneRepository.findByProfileId(sceneProfileId)
@@ -152,8 +160,46 @@ public class ProductionPipelineService {
     }
 
     /**
-     * Executes video assembly and Quality Assurance for a planned stream, then pauses
-     * at USER_APPROVAL so the user can inspect the rendered output before broadcasting.
+     * Schedules a stream/live/premiere for an EXACT user-specified wall-clock timestamp.
+     * Never nudges the requested timestamp.
+     */
+    @Transactional
+    public StreamSession scheduleExactExecution(
+            Long streamId,
+            LocalDateTime exactTargetTime,
+            StreamSession.PublishMode mode
+    ) {
+        if (exactTargetTime == null) {
+            throw new IllegalArgumentException("Exact targetTime is required.");
+        }
+        StreamSession stream = streamRepository.findById(streamId)
+                .orElseThrow(() -> new IllegalArgumentException("Stream not found: " + streamId));
+
+        stream.setScheduledStart(exactTargetTime);
+        stream.setExactTimeLock(true);
+        stream.setTriggeredAt(null);
+        if (mode != null) {
+            stream.setPublishMode(mode);
+        }
+
+        String sceneProfileId = sceneSelector.selectSceneProfileId(exactTargetTime);
+        sceneRepository.findByProfileId(sceneProfileId)
+                .ifPresent(scene -> stream.setVisualTheme(scene.getDisplayName()));
+
+        if (stream.getAssembledVideoPath() != null && Files.exists(Paths.get(stream.getAssembledVideoPath()))) {
+            stream.setStatus(StreamSession.ProductionStatus.SCHEDULED);
+        } else {
+            stream.setStatus(StreamSession.ProductionStatus.PLANNED);
+        }
+        StreamSession saved = streamRepository.save(stream);
+        log.info("[Pipeline] Locked exact schedule for stream {} -> {} (mode={}, status={})",
+                saved.getId(), exactTargetTime, saved.getPublishMode(), saved.getStatus());
+        return saved;
+    }
+
+    /**
+     * Executes video assembly and Quality Assurance for a planned stream, generates & writes
+     * the complete YouTube upload bundle (Title, Description, Hashtags, Thumbnail), and pauses at USER_APPROVAL.
      */
     @Transactional
     public MediaProductionOutcome produceAndValidate(Long streamId, boolean enableTimer) {
@@ -171,8 +217,7 @@ public class ProductionPipelineService {
 
         supervisor.advance(stream, assemblyStage);
         int durationMinutes = stream.getDurationMinutes() != null ? stream.getDurationMinutes() : 10;
-        List<AudioTrack> allRecommended = audioLibraryService.recommendForScene(sceneId, durationMinutes);
-        List<AudioTrack> musicTracks = allRecommended.stream()
+        List<AudioTrack> musicTracks = audioLibraryService.recommendForScene(sceneId, durationMinutes).stream()
                 .filter(t -> t.getType() == AudioTrack.TrackType.MUSIC)
                 .toList();
         List<AudioTrack> allSceneTracks = audioLibraryService.recommendForScene(sceneId, 0);
@@ -186,15 +231,21 @@ public class ProductionPipelineService {
                 .orElse(null);
 
         VideoProductionAgent.ProductionResult prodResult = videoProductionAgent.produceStreamVideoSeconds(
-                stream, scene, musicTracks, ambience, foley, 15, durationMinutes * 60, enableTimer, null
+                stream, scene, musicTracks, ambience, foley, 72, durationMinutes * 60, enableTimer, null
         );
         if (!prodResult.success()) {
             supervisor.failStage(assemblyStage, prodResult.errorMessage());
             stream.setStatus(StreamSession.ProductionStatus.FAILED);
             stageRepository.save(assemblyStage);
             streamRepository.save(stream);
-            return new MediaProductionOutcome(false, null, null, prodResult.errorMessage());
+            return MediaProductionOutcome.failure(null, null, prodResult.errorMessage());
         }
+
+        YoutubeMetadataBundle metadata = createAndSaveMetadataBundle(
+                Paths.get(prodResult.outputFilePath()), scene, durationMinutes
+        );
+        stream.setAssembledVideoPath(prodResult.outputFilePath());
+        stream.setMetadataBundlePath(metadata.metadataFilePath());
 
         assemblyStage.setNotes("Output=" + prodResult.outputFilePath());
         supervisor.completeStage(assemblyStage);
@@ -208,7 +259,7 @@ public class ProductionPipelineService {
             stream.setStatus(StreamSession.ProductionStatus.FAILED);
             stageRepository.save(qaStage);
             streamRepository.save(stream);
-            return new MediaProductionOutcome(false, prodResult.outputFilePath(), qaReport, defects);
+            return MediaProductionOutcome.failure(prodResult.outputFilePath(), qaReport, defects);
         }
 
         supervisor.completeStage(qaStage);
@@ -219,12 +270,12 @@ public class ProductionPipelineService {
         stageRepository.save(approvalStage);
         streamRepository.save(stream);
 
-        return new MediaProductionOutcome(true, prodResult.outputFilePath(), qaReport, null);
+        return MediaProductionOutcome.success(prodResult.outputFilePath(), qaReport, metadata);
     }
 
     /**
-     * Produces a short preview MP4 clip of {@code durationSeconds} for quick inspection
-     * before rendering a full 10-minute or 2-hour stream.
+     * Produces a clip of {@code durationSeconds} with full audio (music + ambience + cat/coffee/writing/yawn foley)
+     * and ALWAYS returns + saves the bundled YouTube metadata (Title, Description, Hashtags, Thumbnail).
      */
     public MediaProductionOutcome producePreviewClip(Long streamId, int durationSeconds, boolean enableTimer) {
         StreamSession stream = streamRepository.findById(streamId)
@@ -236,31 +287,50 @@ public class ProductionPipelineService {
                 .orElseThrow(() -> new IllegalStateException("SceneProfile not found: " + sceneId));
 
         int requiredMinutes = Math.max(1, (durationSeconds + 59) / 60);
-        List<AudioTrack> safeTracks = audioLibraryService.recommendForScene(sceneId, requiredMinutes);
-        List<AudioTrack> musicTracks = safeTracks.stream()
+        List<AudioTrack> musicTracks = audioLibraryService.recommendForScene(sceneId, requiredMinutes).stream()
                 .filter(t -> t.getType() == AudioTrack.TrackType.MUSIC)
                 .toList();
-        AudioTrack ambience = safeTracks.stream()
+        List<AudioTrack> allSceneTracks = audioLibraryService.recommendForScene(sceneId, 0);
+        AudioTrack ambience = allSceneTracks.stream()
                 .filter(t -> t.getType() == AudioTrack.TrackType.AMBIENCE)
                 .findFirst()
                 .orElse(null);
-        AudioTrack foley = safeTracks.stream()
+        AudioTrack foley = allSceneTracks.stream()
                 .filter(t -> t.getType() == AudioTrack.TrackType.SOUND_EFFECT)
                 .findFirst()
                 .orElse(null);
 
         String previewName = "homeboy-" + sceneId + "-preview-" + durationSeconds + "s";
         VideoProductionAgent.ProductionResult prodResult = videoProductionAgent.produceStreamVideoSeconds(
-                stream, scene, musicTracks, ambience, foley, 15, durationSeconds, enableTimer, previewName
+                stream, scene, musicTracks, ambience, foley, 72, durationSeconds, enableTimer, previewName
         );
         if (!prodResult.success()) {
-            return new MediaProductionOutcome(false, null, null, prodResult.errorMessage());
+            return MediaProductionOutcome.failure(null, null, prodResult.errorMessage());
         }
-        return new MediaProductionOutcome(true, prodResult.outputFilePath(), null, null);
+
+        YoutubeMetadataBundle metadata = createAndSaveMetadataBundle(
+                Paths.get(prodResult.outputFilePath()), scene, Math.max(1, (durationSeconds + 30) / 60)
+        );
+        return MediaProductionOutcome.success(prodResult.outputFilePath(), null, metadata);
     }
 
     /**
-     * Records explicit user approval so the stream is cleared for broadcast configuration.
+     * Generates the YouTube Title, Description, Hashtags, and Thumbnail bundle for a stream's active scene/duration.
+     */
+    public YoutubeMetadataBundle buildMetadataForStream(Long streamId) {
+        StreamSession stream = streamRepository.findById(streamId)
+                .orElseThrow(() -> new IllegalArgumentException("Stream not found: " + streamId));
+        LocalDateTime refTime = stream.getScheduledStart() != null ? stream.getScheduledStart() : LocalDateTime.now();
+        String sceneId = sceneSelector.selectSceneProfileId(refTime);
+        SceneProfile scene = sceneRepository.findByProfileId(sceneId)
+                .orElseThrow(() -> new IllegalStateException("SceneProfile not found: " + sceneId));
+        int durationMinutes = stream.getDurationMinutes() != null ? stream.getDurationMinutes() : 30;
+        Path videoPath = stream.getAssembledVideoPath() != null ? Paths.get(stream.getAssembledVideoPath()) : null;
+        return buildBundleObject(videoPath, scene, durationMinutes, stream.getMetadataBundlePath());
+    }
+
+    /**
+     * Records explicit user approval so the stream is cleared for broadcast or exact-time scheduled launch.
      */
     @Transactional
     public PipelineStage approveStream(Long streamId) {
@@ -269,7 +339,14 @@ public class ProductionPipelineService {
         PipelineStage approvalStage = getOrCreateStage(stream, PipelineStage.StageName.USER_APPROVAL, "ProductionSupervisor");
         supervisor.completeStage(approvalStage);
         approvalStage.setNotes("Explicitly approved by user at " + LocalDateTime.now());
-        stream.setStatus(StreamSession.ProductionStatus.COMPLETED);
+
+        if (Boolean.TRUE.equals(stream.getExactTimeLock())
+                && stream.getScheduledStart() != null
+                && stream.getScheduledStart().isAfter(LocalDateTime.now())) {
+            stream.setStatus(StreamSession.ProductionStatus.SCHEDULED);
+        } else {
+            stream.setStatus(StreamSession.ProductionStatus.COMPLETED);
+        }
         streamRepository.save(stream);
         return stageRepository.save(approvalStage);
     }
@@ -286,7 +363,9 @@ public class ProductionPipelineService {
                 .orElse(null);
 
         Path outputPath = null;
-        if (assemblyStage != null && assemblyStage.getNotes() != null && assemblyStage.getNotes().startsWith("Output=")) {
+        if (stream.getAssembledVideoPath() != null) {
+            outputPath = Paths.get(stream.getAssembledVideoPath());
+        } else if (assemblyStage != null && assemblyStage.getNotes() != null && assemblyStage.getNotes().startsWith("Output=")) {
             outputPath = Paths.get(assemblyStage.getNotes().substring("Output=".length()));
         }
         boolean approved = approvalStage != null && approvalStage.getStatus() == StreamSession.ProductionStatus.COMPLETED;
@@ -318,6 +397,71 @@ public class ProductionPipelineService {
 
     public List<PipelineStage> getStages(Long streamId) {
         return stageRepository.findByStreamIdOrderByIdAsc(streamId);
+    }
+
+    private YoutubeMetadataBundle createAndSaveMetadataBundle(Path videoPath, SceneProfile scene, int durationMinutes) {
+        String baseName = videoPath.getFileName().toString().replaceFirst("\\.[^.]+$", "");
+        Path metaTxtPath = videoPath.getParent().resolve(baseName + "-youtube-metadata.txt");
+        YoutubeMetadataBundle bundle = buildBundleObject(videoPath, scene, durationMinutes, metaTxtPath.toAbsolutePath().toString());
+        try {
+            String content = String.format("""
+                    VIDEO FILE:
+                    %s
+
+                    THUMBNAIL FILE:
+                    %s
+
+                    TITLE:
+                    %s
+
+                    ALTERNATIVE TITLES:
+                    %s
+
+                    DESCRIPTION:
+                    %s
+
+                    HASHTAGS / TAGS:
+                    %s
+                    """,
+                    bundle.videoFilePath(),
+                    bundle.thumbnailFilePath(),
+                    bundle.title(),
+                    String.join("\n", bundle.alternativeTitles()),
+                    bundle.description().trim(),
+                    String.join(" ", bundle.hashtags())
+            );
+            Files.writeString(metaTxtPath, content, StandardCharsets.UTF_8);
+            log.info("[Pipeline] Saved companion YouTube metadata bundle -> {}", metaTxtPath.getFileName());
+        } catch (Exception ex) {
+            log.warn("[Pipeline] Could not write metadata bundle {}: {}", metaTxtPath, ex.getMessage());
+        }
+        return bundle;
+    }
+
+    private YoutubeMetadataBundle buildBundleObject(Path videoPath, SceneProfile scene, int durationMinutes, String metaFilePath) {
+        String sceneId = scene.getProfileId();
+        String title = titleGenerator.generateTitle(sceneId, durationMinutes);
+        List<String> alternatives = titleGenerator.generateAllTitles(sceneId, durationMinutes);
+        List<String> hashtags = titleGenerator.getHashtags(sceneId);
+        String description = titleGenerator.generateDescription(
+                sceneId,
+                durationMinutes,
+                "Home Boy study space (" + scene.getDisplayName() + ") — cozy focus music + rain & room sounds."
+        );
+        Path workspace = Paths.get(properties.getWorkspace());
+        String thumbPath = scene.getBackgroundAsset() != null
+                ? workspace.resolve(scene.getBackgroundAsset()).toAbsolutePath().toString()
+                : workspace.resolve("assets/backgrounds/night_rain_study.jpg").toAbsolutePath().toString();
+
+        return new YoutubeMetadataBundle(
+                videoPath != null ? videoPath.toAbsolutePath().toString() : null,
+                thumbPath,
+                title,
+                alternatives,
+                description,
+                hashtags,
+                metaFilePath
+        );
     }
 
     private PipelineStage buildStage(StreamSession stream, PipelineStage.StageName name) {
@@ -357,10 +501,53 @@ public class ProductionPipelineService {
             CreativeDirectorAgent.CreativeBrief creativeBrief
     ) {}
 
+    public record YoutubeMetadataBundle(
+            String videoFilePath,
+            String thumbnailFilePath,
+            String title,
+            List<String> alternativeTitles,
+            String description,
+            List<String> hashtags,
+            String metadataFilePath
+    ) {}
+
     public record MediaProductionOutcome(
             boolean success,
             String outputFilePath,
+            String thumbnailFilePath,
+            String title,
+            String description,
+            List<String> hashtags,
+            String metadataFilePath,
             QualityAssuranceAgent.QaReport qaReport,
             String error
-    ) {}
+    ) {
+        public static MediaProductionOutcome success(
+                String videoPath,
+                QualityAssuranceAgent.QaReport qaReport,
+                YoutubeMetadataBundle meta
+        ) {
+            return new MediaProductionOutcome(
+                    true,
+                    videoPath,
+                    meta != null ? meta.thumbnailFilePath() : null,
+                    meta != null ? meta.title() : null,
+                    meta != null ? meta.description() : null,
+                    meta != null ? meta.hashtags() : List.of(),
+                    meta != null ? meta.metadataFilePath() : null,
+                    qaReport,
+                    null
+            );
+        }
+
+        public static MediaProductionOutcome failure(
+                String videoPath,
+                QualityAssuranceAgent.QaReport qaReport,
+                String error
+        ) {
+            return new MediaProductionOutcome(
+                    false, videoPath, null, null, null, List.of(), null, qaReport, error
+            );
+        }
+    }
 }

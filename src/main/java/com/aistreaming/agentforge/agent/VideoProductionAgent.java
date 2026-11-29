@@ -126,21 +126,30 @@ public class VideoProductionAgent implements Agent {
                 ? customOutputName
                 : "stream-" + session.getId() + "-" + scene.getProfileId();
         Path outputDir = Paths.get(properties.getOutputDir());
-        Path loopPath = outputDir.resolve("segments").resolve(slug + "-loop.mp4");
         Path mixedAudioPath = outputDir.resolve("segments").resolve(slug + "-audio.m4a");
         Path finalVideoPath = outputDir.resolve(slug + ".mp4");
 
-        FfmpegMediaService.ProcessResult loopRes = mediaService.createVideoLoop(
-                visualAsset, loopPath, loopSeconds, width, height, fps
-        );
-        if (!loopRes.success()) {
-            return new ProductionResult(false, null, "Base loop render failed: " + loopRes.error());
+        // Use animated MP4 directly when available (preserves full 72s multi-action cycle without truncation)
+        Path sourceLoopPath;
+        boolean isAnimatedMp4 = visualAsset.getFileName().toString().toLowerCase().endsWith(".mp4");
+        if (isAnimatedMp4) {
+            sourceLoopPath = visualAsset;
+            log.info("[VideoProductionAgent] Using full multi-action animated loop directly: {}", sourceLoopPath.getFileName());
+        } else {
+            Path renderedLoop = outputDir.resolve("segments").resolve(slug + "-loop.mp4");
+            FfmpegMediaService.ProcessResult loopRes = mediaService.createVideoLoop(
+                    visualAsset, renderedLoop, loopSeconds, width, height, fps
+            );
+            if (!loopRes.success()) {
+                return new ProductionResult(false, null, "Base loop render failed: " + loopRes.error());
+            }
+            sourceLoopPath = renderedLoop;
         }
 
-        // Soothing Lofi-Girl balance: warm music leads (88%), ultra-gentle rain ambience (12%), zero distracting foley noise
-        double musicVol = 0.88;
+        // Balanced study-room mix: warm lofi music (78%) + gentle ambience (12%) + realistic foley (18%: cat, coffee, writing, yawn)
+        double musicVol = 0.78;
         double ambienceVol = 0.12;
-        double foleyVol = 0.0;
+        double foleyVol = 0.18;
 
         FfmpegMediaService.ProcessResult audioRes = mediaService.stitchAndMixAudio(
                 musicFiles, ambienceFile, foleyFile, mixedAudioPath, musicVol, ambienceVol, foleyVol, totalSeconds
@@ -150,7 +159,7 @@ public class VideoProductionAgent implements Agent {
         }
 
         FfmpegMediaService.ProcessResult finalRes = mediaService.assembleStreamVideoSeconds(
-                loopPath, mixedAudioPath, finalVideoPath, totalSeconds, enableTimer, fps
+                sourceLoopPath, mixedAudioPath, finalVideoPath, totalSeconds, enableTimer, fps
         );
         if (!finalRes.success()) {
             return new ProductionResult(false, null, "Final video assembly failed: " + finalRes.error());

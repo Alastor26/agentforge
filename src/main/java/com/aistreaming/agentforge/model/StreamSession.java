@@ -82,9 +82,20 @@ public class StreamSession {
 
     private Integer keyframeIntervalSec;
 
-    // --- Status ---
+    // --- Status & Exact Scheduling ---
     @Enumerated(EnumType.STRING)
     private ProductionStatus status = ProductionStatus.NOT_STARTED;
+
+    @Enumerated(EnumType.STRING)
+    private PublishMode publishMode = PublishMode.PREMIERE;
+
+    private Boolean exactTimeLock = true;
+
+    private String assembledVideoPath;
+
+    private String metadataBundlePath;
+
+    private LocalDateTime triggeredAt;
 
     private LocalDateTime createdAt;
 
@@ -101,12 +112,20 @@ public class StreamSession {
         updatedAt = LocalDateTime.now();
     }
 
+    public enum PublishMode {
+        LIVE,
+        PREMIERE,
+        UPLOAD
+    }
+
     public enum ProductionStatus {
         NOT_STARTED,
         AWAITING_INFORMATION,
         PLANNED,
         IN_PROGRESS,
         AWAITING_APPROVAL,
+        SCHEDULED,
+        LIVE,
         COMPLETED,
         FAILED,
         CANCELLED

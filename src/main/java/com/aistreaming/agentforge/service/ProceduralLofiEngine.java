@@ -84,7 +84,7 @@ public class ProceduralLofiEngine {
 
         // Also ensure matching standalone ambience and character/room foley stems exist
         ensureSceneAmbience(theme, Math.min(durationSeconds, 60));
-        ensureStudyFoley(Math.min(durationSeconds, 60));
+        ensureStudyFoley(Math.max(72, Math.min(durationSeconds, 72)));
 
         return new BatchGenerationResult(theme.name(), count, approvedTracks.size(), approvedTracks, rejectedDetails);
     }
@@ -227,9 +227,11 @@ public class ProceduralLofiEngine {
         }
     }
 
+    private static final String FOLEY_TITLE_V2 = "Study Room Foley v2 (Cat, Coffee, Writing, Pages & Yawn)";
+
     /**
-     * Generates a subtle, audible study-room foley stem (pen writing, page turns,
-     * soft laptop key taps, and cozy sleeping cat purr) so character actions feel alive.
+     * Generates a 72-second synchronized study-room foley stem (cat purr, writing scratches,
+     * page turns, coffee mug sip/clink, and gentle human yawn/sigh) aligned to the multi-action scene timeline.
      */
     public AudioTrack ensureStudyFoley(int durationSeconds) {
         String relativePath = "assets/audio/foley/study-room-foley.m4a";
@@ -238,18 +240,19 @@ public class ProceduralLofiEngine {
 
         if (Files.exists(finalOutput)) {
             List<AudioTrack> existing = audioLibraryService.listAllTracks().stream()
-                    .filter(t -> relativePath.equals(t.getFilePath()))
+                    .filter(t -> relativePath.equals(t.getFilePath()) && FOLEY_TITLE_V2.equals(t.getTitle()))
                     .toList();
             if (!existing.isEmpty()) {
                 return existing.get(0);
             }
         }
 
+        int targetSec = Math.max(durationSeconds, 20);
         Path tempWav = null;
         try {
             tempWav = Files.createTempFile("agentforge-foley-", ".wav");
-            synthesizeStudyFoleyToWav(tempWav, durationSeconds, 909);
-            if (!qualityValidator.normalizeAndShape(tempWav, finalOutput, ThemeAudioProfile.RAINY_NIGHT_STUDY)) {
+            synthesizeStudyFoleyToWav(tempWav, targetSec, 909);
+            if (!qualityValidator.normalizeAndShape(tempWav, finalOutput, ThemeAudioProfile.RAINY_NIGHT_STUDY, targetSec)) {
                 return null;
             }
             AudioQualityValidator.ValidationReport report = qualityValidator.validate(finalOutput);
@@ -258,13 +261,13 @@ public class ProceduralLofiEngine {
             }
 
             AudioTrack foley = new AudioTrack();
-            foley.setTitle("Study Room Foley (Writing, Pages, Laptop & Cat)");
+            foley.setTitle(FOLEY_TITLE_V2);
             foley.setArtist("AgentForge Procedural Engine");
             foley.setType(AudioTrack.TrackType.SOUND_EFFECT);
             foley.setTheme("ALL_SCENES");
             foley.setFilePath(relativePath);
             foley.setFileSizeBytes(Files.size(finalOutput));
-            foley.setDurationSeconds(durationSeconds);
+            foley.setDurationSeconds(targetSec);
             foley.setFormat("m4a");
             foley.setBitrate(192);
             foley.setMood("cozy-room-realism");
@@ -294,50 +297,80 @@ public class ProceduralLofiEngine {
         Random rng = new Random(seed);
         double penEnv = 0;
         double pageEnv = 0;
-        double keyEnv = 0;
-        double b0 = 0, b1 = 0;
+        double sipEnv = 0;
+        double clinkEnv = 0;
+        double clinkT = 0;
+        double b0 = 0, b1 = 0, b2 = 0;
 
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(wavPath.toFile()), 65536))) {
             writeWavHeader(out, totalSamples);
             for (int n = 0; n < totalSamples; n++) {
                 double t = (double) n / SAMPLE_RATE;
+                double cycleT = t % 72.0;
                 double white = rng.nextDouble() * 2.0 - 1.0;
+
+                // Soft low-passed paper/breath noise (zero harsh white hiss)
                 b0 = 0.96 * b0 + white * 0.08;
-                b1 = 0.85 * b1 + white * 0.15;
+                b1 = 0.86 * b1 + white * 0.14;
+                b2 = 0.992 * b2 + white * 0.03;
                 double paperNoise = b1 - b0;
 
-                // Soft cat purr (26 Hz + 52 Hz modulated by slow breathing LFO)
-                double catBreath = 0.55 + 0.45 * Math.sin(2.0 * Math.PI * 0.22 * t);
+                // 1. Cozy Sleeping Cat Purr (continuous gentle 26/52 Hz rumble, stronger during cat moments)
+                double catFocus = ((cycleT >= 12.0 && cycleT < 22.0) || (cycleT >= 60.0 && cycleT < 72.0)) ? 1.55 : 0.75;
+                double catBreath = 0.45 + 0.55 * Math.max(0.0, Math.sin(2.0 * Math.PI * 0.28 * t));
                 double catPurr = (Math.sin(2.0 * Math.PI * 26.0 * t) * 0.65
-                        + Math.sin(2.0 * Math.PI * 52.0 * t) * 0.35) * catBreath * 0.12;
+                        + Math.sin(2.0 * Math.PI * 52.0 * t) * 0.35) * catBreath * catFocus * 0.22;
 
-                // Pen writing strokes (active ~70% of the time in gentle rhythmic bursts)
-                if (n % (SAMPLE_RATE / 4) == 0 && (t % 10.0) < 7.0 && rng.nextDouble() < 0.72) {
-                    penEnv = 0.35 + rng.nextDouble() * 0.25;
+                // 2. Pencil Writing Strokes (aligned with writing phases: 0..12s, 30..42s, 52..60s)
+                boolean inWritingPhase = (cycleT < 12.0) || (cycleT >= 30.0 && cycleT < 42.0) || (cycleT >= 52.0 && cycleT < 60.0);
+                if (inWritingPhase && n % (SAMPLE_RATE / 5) == 0 && rng.nextDouble() < 0.78) {
+                    penEnv = 0.45 + rng.nextDouble() * 0.35;
                 }
-                double penSample = paperNoise * penEnv * 0.45;
-                penEnv *= 0.9994;
+                double penSample = paperNoise * penEnv * 0.62;
+                penEnv *= 0.9993;
 
-                // Subtle laptop key taps (brief quiet bursts)
-                if (n % (SAMPLE_RATE / 6) == 0 && (t % 10.0) >= 7.0 && rng.nextDouble() < 0.45) {
-                    keyEnv = 0.45;
+                // 3. Soft Human Sleepy Yawn & Calm Exhale Sigh (aligned to 23.0..28.0s)
+                double yawnSample = 0.0;
+                if (cycleT >= 23.0 && cycleT <= 28.0) {
+                    double yp = (cycleT - 23.0) / 5.0;
+                    double env = Math.sin(Math.PI * yp);
+                    env = env * env;
+                    double formantHz = 285.0 - 75.0 * yp;
+                    double breathVoice = Math.sin(2.0 * Math.PI * formantHz * t) * 0.45
+                            + Math.sin(2.0 * Math.PI * (formantHz * 2.0) * t) * 0.12;
+                    yawnSample = (breathVoice * 0.35 + b2 * 0.65) * env * 0.42;
                 }
-                double keySample = (Math.sin(2.0 * Math.PI * 650.0 * t) * 0.35 + white * 0.65) * keyEnv * 0.14;
-                keyEnv *= 0.9965;
 
-                // Occasional page turn every ~18 seconds
-                if (n > SAMPLE_RATE && n % (SAMPLE_RATE * 18) == 0) {
-                    pageEnv = 0.70;
+                // 4. Notebook Page Turn Rustle (aligned to 45.2..47.4s)
+                if (Math.abs(cycleT - 45.2) < (1.0 / SAMPLE_RATE)) {
+                    pageEnv = 0.95;
+                } else if (Math.abs(cycleT - 46.1) < (1.0 / SAMPLE_RATE)) {
+                    pageEnv = 0.75;
                 }
-                double pageSample = paperNoise * pageEnv * 0.55;
+                double pageSample = paperNoise * pageEnv * 0.75;
                 pageEnv *= 0.99985;
 
-                double roomFloor = b0 * 0.05;
-                double left = catPurr * 0.8 + penSample + keySample * 0.7 + pageSample + roomFloor;
-                double right = catPurr * 1.1 + penSample * 0.8 + keySample + pageSample * 0.9 + roomFloor;
+                // 5. Coffee Mug Soft Ceramic Clink + Warm Sip (aligned to 64.5..68.5s)
+                if (Math.abs(cycleT - 64.5) < (1.0 / SAMPLE_RATE)) {
+                    clinkEnv = 0.90;
+                    clinkT = 0.0;
+                }
+                double clinkSample = (Math.sin(2.0 * Math.PI * 1980.0 * clinkT) * 0.60
+                        + Math.sin(2.0 * Math.PI * 3140.0 * clinkT) * 0.40) * clinkEnv * 0.18;
+                clinkT += 1.0 / SAMPLE_RATE;
+                clinkEnv *= 0.9992;
 
-                left = Math.tanh(left * 0.9);
-                right = Math.tanh(right * 0.9);
+                if (Math.abs(cycleT - 66.2) < (1.0 / SAMPLE_RATE)) {
+                    sipEnv = 0.65;
+                }
+                double sipSample = (b2 * 0.8 + paperNoise * 0.2) * sipEnv * 0.48;
+                sipEnv *= 0.9999;
+
+                double left = catPurr * 0.75 + penSample + yawnSample + pageSample * 0.9 + clinkSample * 0.6 + sipSample;
+                double right = catPurr * 1.15 + penSample * 0.85 + yawnSample + pageSample + clinkSample * 0.9 + sipSample;
+
+                left = Math.tanh(left);
+                right = Math.tanh(right);
                 writeShortLittleEndian(out, (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, left * 32767.0)));
                 writeShortLittleEndian(out, (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, right * 32767.0)));
             }

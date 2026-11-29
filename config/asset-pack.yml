@@ -1,0 +1,167 @@
+# ============================================================================
+# AgentForge Asset Pack — canonical source of truth for scene artwork
+# ============================================================================
+# Purpose: the system must be able to rebuild its entire visual identity from
+# this file. No user-supplied reference image is ever required.
+#
+# Rules (enforced by scripts/validate_assets.ps1):
+#   1. Every scene owns its own scene.jpg. Scenes may NOT share a background.
+#   2. A scene may NOT be a copy of a user reference. SSIM vs any reference
+#      must stay below 0.70 (near-duplicate) — we author, we do not clone.
+#   3. Every scene folder carries scene.json provenance (method, model, date).
+#   4. Loops must match the output frame rate exactly (no 24 -> 30 conform).
+#   5. A scene is "ready" only when scene.jpg, loop.mp4 and thumbnail.jpg exist.
+#
+# Folder layout:
+#   assets/scenes/<scene-id>/
+#     scene.jpg      1920x1080 master artwork
+#     loop.mp4       animated master loop, >= 60 s, 30 fps
+#     thumbnail.jpg  1280x720 YouTube thumbnail source
+#     scene.json     provenance record
+# ============================================================================
+
+version: 2
+brand: "Home Boy"
+channel_id: "UC_dO3Gm0xf5nHG3-3KD_yfQ"
+updated: "2026-11-29"
+owner: "agentforge"
+
+output:
+  width: 1920
+  height: 1080
+  fps: 30
+  loop_seconds_min: 60
+  loop_seconds_target: 72
+
+# ----------------------------------------------------------------------------
+# The character must look identical in every scene. This block is prepended to
+# every scene prompt verbatim.
+# ----------------------------------------------------------------------------
+canonical_character:
+  id: home-boy
+  description: >-
+    Anime male student, early twenties, short messy dark brown hair, calm focused
+    expression, three-quarter back view while writing at a desk.
+  wardrobe: "oversized navy blue sweatshirt, large grey over-ear headphones"
+  props: "pen in right hand, open notebook, wristwatch"
+  style: "flat cel-shaded anime, clean linework, soft rim light, no photorealism"
+  never: "no text, no watermark, no logo, no extra characters, no visible face close-up"
+
+# ----------------------------------------------------------------------------
+# Scenes. `prompt` is the generation recipe; `effects` drives the animator.
+# ----------------------------------------------------------------------------
+scenes:
+  - id: night-rain
+    display_name: "Late Night Rainy Study"
+    time_window: "20:00-06:00"
+    season: ANY
+    palette:
+      warm: ["#D4883A", "#F5C87A", "#8B5E3C"]
+      cool: ["#1A2A4A", "#2C3E6B", "#4A6FA5"]
+    effects: [rain_on_window, mug_steam, lamp_glow, cat_breathing]
+    prompt: >-
+      Cozy attic study nook at night, rain-streaked tall window behind the desk
+      showing a blurred blue city skyline with warm window lights, warm brass
+      articulated desk lamp, open laptop, stack of worn books, white mug with
+      curling steam, calico cat asleep on a plaid cushion, hanging string lights,
+      trailing ivy, dark wood bookshelves at the left edge, warm amber interior
+      against cool deep-blue exterior.
+    provenance:
+      method: generated
+      model: "gemini-nano-banana-2.1"
+      reference_used: none
+      generated_at: "2026-11-29"
+
+  - id: day-spring-morning
+    display_name: "Spring Morning Study"
+    time_window: "06:00-11:00"
+    season: SPRING
+    palette:
+      warm: ["#FFD580", "#FFA07A", "#F9F6EE"]
+      cool: ["#B5D8F7", "#D4EED0", "#7EC8A4"]
+    effects: [petals_outside, curtain_breeze, mug_steam, lamp_off]
+    prompt: >-
+      Same attic study nook in early spring morning, soft golden sunrise light
+      through a tall window, cherry blossom branch outside, pale blue sky,
+      gentle curtain sway, open laptop, notebook, stack of books, white mug with
+      light steam, calico cat asleep on a plaid cushion, potted plants, warm
+      cream interior with cool mint accents, airy and bright.
+    provenance:
+      method: generated
+      model: "gemini-nano-banana-2.1"
+      reference_used: assets/scenes/night-rain/scene.jpg
+      generated_at: "pending"
+
+  - id: day-spring
+    display_name: "Spring Afternoon Study"
+    time_window: "11:00-17:00"
+    season: SPRING
+    palette:
+      warm: ["#FFB6C1", "#FFF0A5", "#F9F6EE"]
+      cool: ["#A8D8EA", "#C8E6C9", "#87CEEB"]
+    effects: [petals_outside, curtain_breeze, soft_shadows]
+    prompt: >-
+      Same attic study nook on a bright spring afternoon, diffused daylight,
+      cherry blossom tree visible through the window, blue sky with soft clouds,
+      open laptop, notebook, books, iced drink instead of hot mug, calico cat
+      asleep on a plaid cushion, potted plants, fresh pink and sky-blue palette,
+      airy productive mood.
+    provenance:
+      method: generated
+      model: "gemini-nano-banana-2.1"
+      reference_used: assets/scenes/night-rain/scene.jpg
+      generated_at: "pending"
+
+  - id: day-summer-bright
+    display_name: "Summer Study Session"
+    time_window: "11:00-17:00"
+    season: SUMMER
+    palette:
+      warm: ["#FFD700", "#FF8C00", "#FFF8DC"]
+      cool: ["#87CEEB", "#90EE90", "#E0F7FA"]
+    effects: [sun_rays, leaves_outside, iced_drink_condensation]
+    prompt: >-
+      Same attic study nook in high summer, strong sunlight rays through the
+      window, lush green tree canopy outside, clear blue sky, open laptop,
+      notebook, books, tall glass of iced drink with condensation, calico cat
+      asleep on a plaid cushion, potted plants, warm golden and vivid green
+      palette, energetic bright mood.
+    provenance:
+      method: generated
+      model: "gemini-nano-banana-2.1"
+      reference_used: assets/scenes/night-rain/scene.jpg
+      generated_at: "pending"
+
+  - id: evening-golden-hour
+    display_name: "Golden Hour Study Session"
+    time_window: "17:00-20:00"
+    season: ANY
+    palette:
+      warm: ["#FF8C00", "#FFD700", "#FF6347"]
+      cool: ["#4A4A8A", "#6B5B95", "#2E4057"]
+    effects: [golden_rays, city_silhouette, mug_steam, lamp_on]
+    prompt: >-
+      Same attic study nook at golden hour, warm orange sunset light flooding
+      through the window, city silhouette against a pink and violet sky, desk
+      lamp just switched on, open laptop, notebook, books, white mug with steam,
+      calico cat asleep on a plaid cushion, potted plants, rich amber and deep
+      purple palette, determined end-of-day mood.
+    provenance:
+      method: generated
+      model: "gemini-nano-banana-2.1"
+      reference_used: assets/scenes/night-rain/scene.jpg
+      generated_at: "pending"
+
+# ----------------------------------------------------------------------------
+# Legacy assets — kept for reference only. Never use these as generation input.
+# ----------------------------------------------------------------------------
+legacy:
+  note: >-
+    assets/backgrounds/*.jpg and assets/animations/*.mp4 predate the asset pack.
+    night_rain_study.jpg is derived from a user-supplied reference (SSIM ~0.98)
+    and must not be reused for new scenes.
+  derived_from_user_reference:
+    - assets/backgrounds/night_rain_study.jpg
+    - assets/backgrounds/golden_hour_study.jpg
+  shared_between_scenes:
+    - assets/backgrounds/spring_day_study.jpg

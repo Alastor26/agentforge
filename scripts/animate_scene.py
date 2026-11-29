@@ -1,22 +1,24 @@
 """
-Layered 2D Scene Animator v5.0 for AgentForge (Home Boy Lofi Study Streams)
+Layered 2D Scene Animator v6.0 for AgentForge (Home Boy Lofi Study Streams)
 
-Uses Pillow C-compiled Image.Transform.MESH continuous elastic deformation (~25x faster than numpy loops)
-with hierarchical joint rigging and locked-camera precision calibrated for Home Boy study rooms:
-  1. Torso & chest breathing (seamless 4s inhale/exhale cycle)
-  2. Neck-pivoted dreamy head nod + slow gentle glance
-  3. Hierarchical upper-eyelid blink rigged inside the warped head (zero painted smudging)
-  4. Wrist-pivoted writing hand + pen oval handwriting stroke trajectory
-  5. Sleeping calico cat slow belly breathing + subtle ear twitch
-  6. Foreground leaves soft breeze sway (avoiding cat)
-  7. Desk lamp subtle warm pulse + laptop screen subtle glow
-  8. Curling translucent coffee mug steam wisps
-  9. Window-masked atmosphere (rain streaks / cherry blossom petals / golden dust)
+Generates a non-repetitive 72-second multi-action animated master sequence (1920x1080 @ 24fps)
+directly from a clean base illustration — NO looped user video clips, NO camera pan/zoom,
+and ZERO dissolve/crossfade ghosts.
+
+6 seamlessly neutral-anchored behavioral segments (exact 4.0s integer multiples = 72s total):
+  1. [00..12s] Focused Writing A       — rhythmic handwriting, natural blinks, breathing
+  2. [12..20s] Dreamy Window Thinking  — pen pauses, gentle head lift toward window, cat purr
+  3. [20..28s] Sleepy Yawn & Stretch   — deep chest/shoulder rise, long dreamy squint, settle
+  4. [28..40s] Focused Writing B       — fresh stroke cadence, watch-hand micro shift
+  5. [40..52s] Notebook Page Turn      — open-notebook page lift wave + hand shift & settle
+  6. [52..72s] Cat Stretch & Mug Sip   — cat belly stretch + ear twitch + coffee steam surge
 """
 
 import argparse
+import concurrent.futures
 import math
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -26,8 +28,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 WIDTH = 1920
 HEIGHT = 1080
 FPS = 24
-DURATION_SEC = 12
-TOTAL_FRAMES = FPS * DURATION_SEC
+ATMO_PERIOD_SEC = 4.0
+ATMO_PERIOD_FRAMES = int(FPS * ATMO_PERIOD_SEC)  # 96 frames exact integer loop
 
 WIN_X0 = int(0.51 * WIDTH)
 WIN_X1 = WIDTH
@@ -54,7 +56,6 @@ class MeshElasticRegion:
         self.cols = cols
         self.rows = rows
 
-        # Precompute normalized node positions and radial falloff weights (strictly 0 on outer boundary)
         self.nodes = []
         for r in range(rows + 1):
             row_nodes = []
@@ -66,8 +67,7 @@ class MeshElasticRegion:
                 else:
                     nx = (lx - self.rw * 0.5) / (self.rw * 0.5)
                     ny = (ly - self.rh * 0.5) / (self.rh * 0.5)
-                    d2 = nx * nx + ny * ny
-                    w = max(0.0, 1.0 - d2) ** 2
+                    w = max(0.0, 1.0 - (nx * nx + ny * ny)) ** 2
                 row_nodes.append((lx, ly, w))
             self.nodes.append(row_nodes)
 
@@ -151,7 +151,6 @@ class MeshEyelidBlink:
                         return (lx, ly)
                     nx = (lx - self.rw * 0.5) / (self.rw * 0.5)
                     ny = (ly - self.rh * 0.48) / (self.rh * 0.5)
-                    # Strongest displacement just above/on eye center, tapering to 0 on lower lid
                     if ny > 0.35:
                         return (lx, ly)
                     w = max(0.0, 1.0 - nx * nx) * max(0.0, 1.0 - ((ny - 0.05) / 0.55) ** 2)
@@ -168,7 +167,6 @@ class MeshEyelidBlink:
 
 
 def build_window_alpha_mask() -> Image.Image:
-    """PIL grayscale mask of right-side window pane excluding boy's head/hair."""
     y, x = np.mgrid[WIN_Y0:WIN_Y1, WIN_X0:WIN_X1]
     window_box = ((x >= 0.52 * WIDTH) & (x <= 0.99 * WIDTH) & (y <= 0.49 * HEIGHT)).astype(np.float32)
     head_excl_x = (x - 0.515 * WIDTH) / (0.105 * WIDTH)
@@ -186,23 +184,24 @@ def build_ellipse_l_mask(w: int, h: int, blur: float) -> Image.Image:
     return Image.fromarray((raw * 255).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(blur))
 
 
-def draw_window_atmosphere(frame_idx: int, win_mask_l: Image.Image, scene_id: str,
+def draw_window_atmosphere(local_frame_idx: int, win_mask_l: Image.Image, scene_id: str,
                            rain_drops: list, petals: list, golden_particles: list) -> Image.Image:
     layer = Image.new("RGBA", (WIN_W, WIN_H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    t = frame_idx / TOTAL_FRAMES
+    # Continuous exact 4.0s wrap so every multiple-of-4s segment aligns with ZERO jump
+    t = (local_frame_idx % ATMO_PERIOD_FRAMES) / ATMO_PERIOD_FRAMES
 
     if "spring" in scene_id or "morning" in scene_id:
         for x0, y0, size, speed, phase in petals:
             y_curr = (y0 + t * speed * WIN_H) % WIN_H
-            x_curr = (x0 + math.sin(2.0 * math.pi * (t + phase)) * 28.0 - t * speed * 140.0) % WIN_W
-            alpha = int(145 + 45 * math.sin(2.0 * math.pi * (t + phase)))
+            x_curr = (x0 + math.sin(2.0 * math.pi * (t + phase)) * 24.0 - t * speed * 120.0) % WIN_W
+            alpha = int(145 + 40 * math.sin(2.0 * math.pi * (t + phase)))
             draw.ellipse([x_curr, y_curr, x_curr + size, y_curr + size * 0.62], fill=(255, 198, 216, alpha))
     elif "golden" in scene_id or "evening" in scene_id or "summer" in scene_id:
         for x0, y0, r, speed, phase in golden_particles:
             y_curr = (y0 - t * speed * WIN_H) % WIN_H
-            x_curr = (x0 + math.sin(2.0 * math.pi * (t + phase)) * 18.0) % WIN_W
-            alpha = int(75 + 45 * math.sin(2.0 * math.pi * (t * 2.0 + phase)))
+            x_curr = (x0 + math.sin(2.0 * math.pi * (t + phase)) * 16.0) % WIN_W
+            alpha = int(75 + 40 * math.sin(2.0 * math.pi * (t + phase)))
             draw.ellipse([x_curr - r, y_curr - r, x_curr + r, y_curr + r], fill=(255, 222, 130, alpha))
     else:
         for x0, y0, length, speed, alpha in rain_drops:
@@ -210,13 +209,11 @@ def draw_window_atmosphere(frame_idx: int, win_mask_l: Image.Image, scene_id: st
             x_curr = (x0 - y_curr * 0.14) % WIN_W
             draw.line([(x_curr, y_curr), (x_curr - length * 0.14, y_curr + length)], fill=(190, 222, 250, alpha), width=2)
 
-    # Multiply layer alpha by window glass mask strictly in C
-    a_chan = ImageChops.multiply(layer.getchannel("A"), win_mask_l)
-    layer.putalpha(a_chan)
+    layer.putalpha(ImageChops.multiply(layer.getchannel("A"), win_mask_l))
     return layer
 
 
-def draw_steam_box(frame_idx: int, mug_x: float = 0.296, mug_y: float = 0.582):
+def draw_steam_box(local_frame_idx: int, intensity: float = 1.0, mug_x: float = 0.296, mug_y: float = 0.582):
     cx = mug_x * WIDTH
     cy = mug_y * HEIGHT
     bx0, by0 = max(0, int(cx - 85)), max(0, int(cy - 155))
@@ -224,18 +221,18 @@ def draw_steam_box(frame_idx: int, mug_x: float = 0.296, mug_y: float = 0.582):
     bw, bh = bx1 - bx0, by1 - by0
     layer = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    t = frame_idx / TOTAL_FRAMES
+    t = (local_frame_idx % ATMO_PERIOD_FRAMES) / ATMO_PERIOD_FRAMES
     lcx = cx - bx0
     lcy = cy - by0
     for wisp in range(5):
         phase = (t + wisp * 0.20) % 1.0
-        y_pos = lcy - phase * 115.0
+        y_pos = lcy - phase * (115.0 + 12.0 * (intensity - 1.0))
         x_pos = (
             lcx
             + math.sin(2.0 * math.pi * (phase * 1.5 + wisp * 0.25)) * 12.0
             + math.cos(2.0 * math.pi * (phase * 0.8 + wisp * 0.4)) * 5.0
         )
-        alpha = int(math.sin(math.pi * phase) * 52)
+        alpha = min(140, int(math.sin(math.pi * phase) * 52 * intensity))
         r = 9 + phase * 18
         draw.ellipse([x_pos - r, y_pos - r * 0.65, x_pos + r, y_pos + r * 0.65], fill=(248, 244, 238, alpha))
     return layer.filter(ImageFilter.GaussianBlur(7)), (bx0, by0)
@@ -246,24 +243,27 @@ def apply_glow_box(frame: Image.Image, box: tuple, mask_l: Image.Image, factor: 
         return
     crop = frame.crop(box)
     lit = ImageEnhance.Brightness(crop).enhance(factor)
-    blended = Image.composite(lit, crop, mask_l)
-    frame.paste(blended, (box[0], box[1]))
+    frame.paste(Image.composite(lit, crop, mask_l), (box[0], box[1]))
 
 
-def animate_scene(input_path: Path, output_mp4: Path, layers_dir: Path, scene_id: str, ffmpeg_exe: str) -> None:
+def bell(u: float) -> float:
+    """Smooth zero-at-endpoints bell curve: f(0)=0, f(1)=0, f'(0)=0, f'(1)=0."""
+    return math.sin(math.pi * max(0.0, min(1.0, u))) ** 2
+
+
+def render_behavior_segment(args_tuple) -> str:
+    """Worker function (runs cleanly across CPU cores via ProcessPoolExecutor)."""
+    seg_idx, behavior, dur_sec, input_path_str, out_seg_str, scene_id, ffmpeg_exe = args_tuple
     t0 = time.time()
-    layers_dir.mkdir(parents=True, exist_ok=True)
-    output_mp4.parent.mkdir(parents=True, exist_ok=True)
+    base = Image.open(input_path_str).convert("RGB").resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
 
-    base = Image.open(input_path).convert("RGB").resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
-    base.save(layers_dir / "base_room.png")
-
-    # Elastic mesh regions calibrated accurately to Home Boy study room layout
     torso_mesh = MeshElasticRegion(cx=0.610, cy=0.680, rx=0.145, ry=0.240, cols=8, rows=8)
+    shoulder_mesh = MeshElasticRegion(cx=0.595, cy=0.495, rx=0.140, ry=0.075, cols=6, rows=6)
     head_mesh = MeshElasticRegion(cx=0.500, cy=0.275, rx=0.120, ry=0.190, cols=8, rows=8)
     eyelid_blink = MeshEyelidBlink(eye_cx=0.478, eye_cy=0.315, rx=0.018, ry=0.015)
     hand_mesh = MeshElasticRegion(cx=0.365, cy=0.675, rx=0.065, ry=0.085, cols=6, rows=6)
     left_hand_mesh = MeshElasticRegion(cx=0.405, cy=0.765, rx=0.070, ry=0.048, cols=6, rows=6)
+    page_mesh = MeshElasticRegion(cx=0.305, cy=0.875, rx=0.115, ry=0.085, cols=6, rows=6)
     cat_mesh = MeshElasticRegion(cx=0.875, cy=0.605, rx=0.095, ry=0.075, cols=6, rows=6)
     cat_ear_mesh = MeshElasticRegion(cx=0.812, cy=0.568, rx=0.025, ry=0.025, cols=4, rows=4)
     fg_leaf_bot_mesh = MeshElasticRegion(cx=0.890, cy=0.880, rx=0.150, ry=0.150, cols=6, rows=6)
@@ -271,10 +271,8 @@ def animate_scene(input_path: Path, output_mp4: Path, layers_dir: Path, scene_id
 
     lamp_box = (int(0.08 * WIDTH), int(0.10 * HEIGHT), int(0.42 * WIDTH), int(0.52 * HEIGHT))
     lamp_mask_l = build_ellipse_l_mask(lamp_box[2] - lamp_box[0], lamp_box[3] - lamp_box[1], blur=30)
-
     lap_box = (int(0.12 * WIDTH), int(0.47 * HEIGHT), int(0.28 * WIDTH), int(0.75 * HEIGHT))
     lap_mask_l = build_ellipse_l_mask(lap_box[2] - lap_box[0], lap_box[3] - lap_box[1], blur=14)
-
     win_mask_l = build_window_alpha_mask()
 
     rng = np.random.default_rng(42)
@@ -294,116 +292,211 @@ def animate_scene(input_path: Path, output_mp4: Path, layers_dir: Path, scene_id
         for _ in range(32)
     ]
 
-    # Save sample transparent overlay PNGs
-    steam_sample, steam_pos = draw_steam_box(24)
-    steam_full = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-    steam_full.paste(steam_sample, steam_pos)
-    steam_full.save(layers_dir / "steam_overlay.png")
-
-    atmo_sample = draw_window_atmosphere(24, win_mask_l, scene_id, rain_drops, petals, golden_particles)
-    atmo_full = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-    atmo_full.paste(atmo_sample, (WIN_X0, WIN_Y0))
-    atmo_full.save(layers_dir / "atmosphere_overlay.png")
-
-    blink_events = [(2.8, 0.14), (6.9, 0.22), (10.2, 0.13)]
-
+    seg_frames = FPS * dur_sec
     cmd = [
         ffmpeg_exe, "-y",
         "-f", "rawvideo", "-vcodec", "rawvideo", "-pix_fmt", "rgb24",
         "-s", f"{WIDTH}x{HEIGHT}", "-r", str(FPS), "-i", "-",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-        "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-        str(output_mp4),
+        "-pix_fmt", "yuv420p",
+        out_seg_str,
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, bufsize=8 * 1024 * 1024)
 
     try:
-        for f in range(TOTAL_FRAMES):
+        for f in range(seg_frames):
             t = f / FPS
-            phase_norm = t / DURATION_SEC
+            u = f / seg_frames  # 0 .. <1, smooth return at endpoints
+            env = bell(u)       # strictly 0 at t=0 and t=T
 
-            breath_char = math.tanh(math.sin(2.0 * math.pi * 3.0 * phase_norm) * 1.9) * 0.90
-            breath_cat = math.sin(2.0 * math.pi * 2.0 * phase_norm)
-            leaf_sway = math.sin(2.0 * math.pi * 2.0 * phase_norm + 0.6)
-            lamp_pulse = 1.0 + 0.018 * math.sin(2.0 * math.pi * 3.0 * phase_norm)
-            laptop_pulse = 1.0 + 0.020 * math.sin(2.0 * math.pi * 4.0 * phase_norm)
+            # Integer 4s cycles so endpoints match base pose identically
+            atmo_sin = math.sin(2.0 * math.pi * (t / 4.0))
+            breath_char = math.tanh(atmo_sin * 1.8) * 0.85
+            breath_cat = math.sin(2.0 * math.pi * (t / 4.0))
+            leaf_sway = math.sin(2.0 * math.pi * (t / 4.0))
+            lamp_pulse = 1.0 + 0.015 * atmo_sin
+            laptop_pulse = 1.0 + 0.018 * math.sin(2.0 * math.pi * (t / 2.0))
 
-            wp = 2.0 * math.pi * 4.0 * phase_norm
-            hand_rot = math.sin(wp) * 0.025 + math.sin(wp * 2.0) * 0.012
-            hand_dx = math.sin(wp * 0.5) * 4.5 + math.cos(wp * 2.0) * 1.8
-            hand_dy = math.sin(wp * 2.0) * 1.8
-
-            look_bell = 0.0
-            if 4.8 <= t <= 9.2:
-                look_bell = math.sin(math.pi * (t - 4.8) / 4.4)
-            head_angle = breath_char * 0.005 - look_bell * 0.015
-            head_dy = breath_char * 1.6 - look_bell * 1.6
-
+            # Behavior-specific motion curves (all anchored strictly to 0 at u=0 and u=1!)
+            torso_dy = -breath_char * 3.4
+            shoulder_dy = -max(0.0, breath_char) * 2.0
+            head_angle = breath_char * 0.004
+            head_dy = breath_char * 1.4
+            blink_amt = 0.0
+            hand_rot = 0.0
+            hand_dx = 0.0
+            hand_dy = 0.0
+            left_hand_dx = 0.0
+            left_hand_dy = -breath_char * 0.8
+            page_dx = 0.0
+            page_dy = 0.0
+            cat_dy = -breath_cat * 2.8
             ear_dx = 0.0
-            if 8.3 <= t <= 8.8:
-                ear_dx = math.sin(math.pi * (t - 8.3) / 0.5) * 3.2
+            steam_boost = 1.0
+
+            if behavior == "write_a":
+                wp = 2.0 * math.pi * (t / 3.0)
+                hand_rot = (math.sin(wp) * 0.025 + math.sin(wp * 2.0) * 0.012) * env
+                hand_dx = (math.sin(wp * 0.5) * 4.5 + math.cos(wp * 2.0) * 1.8) * env
+                hand_dy = (math.sin(wp * 2.0) * 1.8) * env
+                for bt in (3.2, 8.6):
+                    d = abs(t - bt)
+                    if d < 0.14:
+                        blink_amt = max(blink_amt, math.cos(0.5 * math.pi * d / 0.14) ** 2)
+
+            elif behavior == "think_window":
+                # Smoothly raises gaze toward window & pauses pen cleanly
+                look = bell((t - 1.2) / 5.6) if 1.2 <= t <= 6.8 else 0.0
+                head_angle -= look * 0.024
+                head_dy -= look * 3.2
+                # Dreamy slow blink mid-thought
+                d = abs(t - 4.0)
+                if d < 0.35:
+                    blink_amt = math.cos(0.5 * math.pi * d / 0.35) ** 2
+                if 2.2 <= t <= 3.0:
+                    ear_dx = bell((t - 2.2) / 0.8) * 3.5
+
+            elif behavior == "yawn_stretch":
+                # Deep chest + shoulder yawn lift & cozy eye squint
+                yawn = bell((t - 1.4) / 5.2) if 1.4 <= t <= 6.6 else 0.0
+                torso_dy -= yawn * 5.2
+                shoulder_dy -= yawn * 5.8
+                head_angle -= yawn * 0.028
+                head_dy -= yawn * 4.0
+                blink_amt = min(0.95, yawn * 1.1)
+                hand_dy -= yawn * 2.5
+
+            elif behavior == "write_b":
+                wp = 2.0 * math.pi * (t / 2.4)
+                hand_rot = (math.sin(wp) * 0.028 + math.cos(wp * 2.0) * 0.010) * env
+                hand_dx = (math.sin(wp) * 4.8) * env
+                hand_dy = (math.sin(wp * 2.0) * 2.0) * env
+                left_hand_dx = math.sin(2.0 * math.pi * (t / 6.0)) * 2.0 * env
+                for bt in (2.5, 6.4, 10.1):
+                    d = abs(t - bt)
+                    if d < 0.13:
+                        blink_amt = max(blink_amt, math.cos(0.5 * math.pi * d / 0.13) ** 2)
+
+            elif behavior == "page_turn":
+                # Left hand reaches slightly down-left as open notebook page curls & settles
+                turn = bell((t - 3.0) / 5.0) if 3.0 <= t <= 8.0 else 0.0
+                left_hand_dx = -turn * 10.0
+                left_hand_dy -= turn * 7.5
+                page_dx = -turn * 6.5
+                page_dy = -turn * 9.0
+                hand_dy -= turn * 3.5
+                d = abs(t - 5.2)
+                if d < 0.16:
+                    blink_amt = math.cos(0.5 * math.pi * d / 0.16) ** 2
+
+            elif behavior == "cat_mug":
+                # Writing pause + hand shift toward coffee mug + cat deep belly stretch & ear twitch
+                sip = bell((t - 9.0) / 8.0) if 9.0 <= t <= 17.0 else 0.0
+                hand_dx = -sip * 12.0
+                hand_dy -= sip * 7.0
+                head_angle += sip * 0.012
+                steam_boost = 1.0 + 0.55 * sip
+                stretch = bell((t - 3.0) / 6.0) if 3.0 <= t <= 9.0 else 0.0
+                cat_dy -= stretch * 4.2
+                if 4.5 <= t <= 5.5:
+                    ear_dx = bell(t - 4.5) * 4.0
+                if 13.0 <= t <= 14.0:
+                    ear_dx = bell(t - 13.0) * 3.5
+                wp = 2.0 * math.pi * (t / 3.0)
+                idle_write = bell(t / 7.5) if t <= 7.5 else 0.0
+                hand_rot += math.sin(wp) * 0.020 * idle_write
 
             frame = base.copy()
 
-            # 1. Breathing torso
-            torso_mesh.apply_translation(frame, dx=0.0, dy=-breath_char * 3.6, src_frame=base)
-
-            # 2. Head gentle dreamy sway + hierarchical eyelid blink inside moved head
+            torso_mesh.apply_translation(frame, dx=0.0, dy=torso_dy, src_frame=base)
+            shoulder_mesh.apply_translation(frame, dx=0.0, dy=shoulder_dy, src_frame=base)
             head_mesh.apply_pivot(frame, pivot_nx=0.555, pivot_ny=0.405,
                                   angle_rad=head_angle, extra_dx=0.0, extra_dy=head_dy, src_frame=base)
-            blink_amt = 0.0
-            for bt, half_w in blink_events:
-                dist = abs(t - bt)
-                if dist < half_w:
-                    blink_amt = max(blink_amt, math.cos(0.5 * math.pi * dist / half_w) ** 2)
             eyelid_blink.apply(frame, blink_amt)
 
-            # 3. Writing hand & pen + resting fingers
+            page_mesh.apply_translation(frame, dx=page_dx, dy=page_dy, src_frame=base)
             hand_mesh.apply_pivot(frame, pivot_nx=0.425, pivot_ny=0.710,
                                   angle_rad=hand_rot, extra_dx=hand_dx, extra_dy=hand_dy, src_frame=base)
-            left_hand_mesh.apply_translation(frame, dx=0.0, dy=-breath_char * 0.9, src_frame=base)
+            left_hand_mesh.apply_translation(frame, dx=left_hand_dx, dy=left_hand_dy, src_frame=base)
 
-            # 4. Cat breathing + hierarchical ear twitch
-            cat_mesh.apply_translation(frame, dx=0.0, dy=-breath_cat * 3.0, src_frame=base)
+            cat_mesh.apply_translation(frame, dx=0.0, dy=cat_dy, src_frame=base)
             if abs(ear_dx) > 0.05:
                 cat_ear_mesh.apply_translation(frame, dx=ear_dx, dy=-abs(ear_dx) * 0.4)
 
-            # 5. Foreground leaf breeze sway
-            fg_leaf_bot_mesh.apply_translation(frame, dx=leaf_sway * 3.8, dy=leaf_sway * 1.3, src_frame=base)
-            fg_leaf_top_mesh.apply_translation(frame, dx=leaf_sway * 3.0, dy=-leaf_sway * 1.1, src_frame=base)
+            fg_leaf_bot_mesh.apply_translation(frame, dx=leaf_sway * 3.6, dy=leaf_sway * 1.2, src_frame=base)
+            fg_leaf_top_mesh.apply_translation(frame, dx=leaf_sway * 2.8, dy=-leaf_sway * 1.0, src_frame=base)
 
-            # 6. Warm desk lamp & laptop glow pulse
             apply_glow_box(frame, lamp_box, lamp_mask_l, lamp_pulse)
             apply_glow_box(frame, lap_box, lap_mask_l, laptop_pulse)
 
-            # 7. Window atmosphere & coffee mug steam (PIL C paste with RGBA mask)
             atmo_rgba = draw_window_atmosphere(f, win_mask_l, scene_id, rain_drops, petals, golden_particles)
             win_patch = frame.crop((WIN_X0, WIN_Y0, WIN_X1, WIN_Y1)).convert("RGBA")
-            win_comp = Image.alpha_composite(win_patch, atmo_rgba).convert("RGB")
-            frame.paste(win_comp, (WIN_X0, WIN_Y0))
+            frame.paste(Image.alpha_composite(win_patch, atmo_rgba).convert("RGB"), (WIN_X0, WIN_Y0))
 
-            steam_rgba, (sx, sy) = draw_steam_box(f)
+            steam_rgba, (sx, sy) = draw_steam_box(f, intensity=steam_boost)
             sw, sh = steam_rgba.size
             mug_patch = frame.crop((sx, sy, sx + sw, sy + sh)).convert("RGBA")
-            mug_comp = Image.alpha_composite(mug_patch, steam_rgba).convert("RGB")
-            frame.paste(mug_comp, (sx, sy))
+            frame.paste(Image.alpha_composite(mug_patch, steam_rgba).convert("RGB"), (sx, sy))
 
             proc.stdin.write(frame.tobytes())
 
-            if (f + 1) % 72 == 0 or f == TOTAL_FRAMES - 1:
-                print(f"[{scene_id}] {f + 1}/{TOTAL_FRAMES} frames ({time.time() - t0:.1f}s)", flush=True)
-
         proc.stdin.close()
-        ret = proc.wait(timeout=180)
+        ret = proc.wait(timeout=300)
         if ret != 0:
-            raise RuntimeError(f"FFmpeg exited with code {ret}")
+            raise RuntimeError(f"Segment {seg_idx} ({behavior}) FFmpeg exit {ret}")
     finally:
         if proc.poll() is None:
             proc.kill()
 
+    print(f"[{scene_id}] Segment {seg_idx + 1}/6 '{behavior}' ({dur_sec}s) rendered in {time.time() - t0:.1f}s", flush=True)
+    return out_seg_str
+
+
+def animate_scene_multi_action(input_path: Path, output_mp4: Path, layers_dir: Path, scene_id: str, ffmpeg_exe: str) -> None:
+    t0 = time.time()
+    layers_dir.mkdir(parents=True, exist_ok=True)
+    output_mp4.parent.mkdir(parents=True, exist_ok=True)
+
+    base = Image.open(input_path).convert("RGB").resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    base.save(layers_dir / "base_room.png")
+
+    # 6 distinct segments totaling exact 72.0s (aligned to 72s foley timeline)
+    schedule = [
+        (0, "write_a", 12),
+        (1, "think_window", 8),
+        (2, "yawn_stretch", 8),
+        (3, "write_b", 12),
+        (4, "page_turn", 12),
+        (5, "cat_mug", 20),
+    ]
+
+    with tempfile.TemporaryDirectory(prefix="agentforge-seg-") as tmp_dir:
+        tmp = Path(tmp_dir)
+        tasks = [
+            (idx, beh, dur, str(input_path), str(tmp / f"seg_{idx}_{beh}.mp4"), scene_id, ffmpeg_exe)
+            for idx, beh, dur in schedule
+        ]
+        workers = min(4, len(tasks))
+        with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
+            seg_files = list(pool.map(render_behavior_segment, tasks))
+
+        concat_txt = tmp / "concat.txt"
+        concat_txt.write_text("\n".join(f"file '{Path(p).as_posix()}'" for p in seg_files), encoding="utf-8")
+
+        subprocess.run([
+            ffmpeg_exe, "-y",
+            "-f", "concat", "-safe", "0",
+            "-i", str(concat_txt),
+            "-c", "copy",
+            "-movflags", "+faststart",
+            str(output_mp4),
+        ], check=True)
+
+    print(f"[animate_scene v6.0] 72s multi-action master saved ({time.time() - t0:.1f}s) -> {output_mp4}", flush=True)
+
 
 def main():
-    parser = argparse.ArgumentParser(description="Home Boy Lofi Scene Animator v5.0 — PIL C Elastic Mesh")
+    parser = argparse.ArgumentParser(description="Home Boy Multi-Action Scene Animator v6.0 (72s seamless sequence)")
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--layers-dir", required=True)
@@ -411,8 +504,7 @@ def main():
     parser.add_argument("--ffmpeg", default="ffmpeg")
     args = parser.parse_args()
 
-    animate_scene(Path(args.input), Path(args.output), Path(args.layers_dir), args.scene, args.ffmpeg)
-    print(f"[animate_scene v5.0] Animated loop saved -> {args.output}", flush=True)
+    animate_scene_multi_action(Path(args.input), Path(args.output), Path(args.layers_dir), args.scene, args.ffmpeg)
 
 
 if __name__ == "__main__":
