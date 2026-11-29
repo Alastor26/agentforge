@@ -1,0 +1,20 @@
+{
+  "agent": "opencode",
+  "model": "deepseek-v4.1-flash-free",
+  "since": "2026-11-29T12:20:00",
+  "task": "per-video YouTube bundle folders + exact-time schedule endpoint",
+  "files": [
+    "src/main/java/com/aistreaming/agentforge/service/VideoBundleService.java",
+    "src/main/java/com/aistreaming/agentforge/controller/VideoBundleController.java",
+    "docs/coordination/PROTOCOL.md",
+    "docs/coordination/CLAIMS.md",
+    "docs/coordination/MESSAGES.md",
+    "scripts/agent_sync.ps1"
+  ],
+  "notTouching": [
+    "src/main/java/com/aistreaming/agentforge/agent/VideoProductionAgent.java",
+    "src/main/java/com/aistreaming/agentforge/service/ProceduralLofiEngine.java",
+    "scripts/animate_scene.py"
+  ],
+  "status": "working"
+}
