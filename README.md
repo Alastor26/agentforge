@@ -1,212 +1,317 @@
 # AI-Streaming — AgentForge Platform
 
-## Project Overview
-**AgentForge** is an AI-powered streaming ecosystem built on a Java-first multi-agent architecture.
-The initial implementation is an automated YouTube 24/7 and scheduled study livestream platform for the brand **Home Boy** (inspired by the Lofi Girl aesthetic), designed to plan, generate, assemble, validate, and broadcast cozy, focus-enhancing anime study sessions.
+**Automated anime lofi study livestream production for the YouTube channel [Home Boy](https://www.youtube.com/channel/UC_dO3Gm0xf5nHG3-3KD_yfQ).**
 
-- **YouTube Channel**: [Home Boy (UC_dO3Gm0xf5nHG3-3KD_yfQ)](https://www.youtube.com/channel/UC_dO3Gm0xf5nHG3-3KD_yfQ)
-- **GitHub Repository**: [https://github.com/Alastor26/agentforge](https://github.com/Alastor26/agentforge)
-- **Current Core Character**: "Home Boy" (male student in cozy navy sweatshirt, over-ear headphones, studying at desk)
+Java-first orchestration + FFmpeg media assembly + procedural audio + layered 2D scene animation.
+Designed so that after one-time setup, a stream is prepared and broadcast without manual editing.
 
----
+- **Repository:** https://github.com/Alastor26/agentforge
+- **Local workspace:** `C:\AI Models Idea\Antigravity_Workspace\AI-Streaming`
+- **Core character:** "Home Boy" — male student, navy sweatshirt, over-ear headphones, writing at a desk
 
-## Environment (Verified)
-
-| Tool | Version | Status | Location / Details |
-|------|---------|--------|---------------------|
-| Java (OpenJDK Temurin) | 21.0.10 LTS | ✅ Verified | On system PATH |
-| Java Compiler (javac) | 21.0.10 | ✅ Verified | On system PATH |
-| Git | 2.56.1.windows.1 | ✅ Verified | Configured with remote `origin` |
-| Apache Maven | 3.10.2 | ✅ Installed & Verified | `C:\Users\hp\tools\apache-maven-3.10.2\bin` (User PATH) |
-| FFmpeg | 9.1-full_build | ✅ Installed & Verified | `Gyan.FFmpeg` via WinGet (User PATH) |
-| SQLite | 3.47.1 | ✅ Verified | Embedded runtime database (`config/agentforge.db`) |
-| OBS Studio | — | ⏳ Phase 8 | Planned for broadcasting integration |
-| Operating System | Windows 11 (amd64) | ✅ Verified | HP Victus 15 (i5-12450H, GTX 1650 4GB VRAM) |
+> **This README is the permanent handoff document.** It is maintained jointly by
+> **Antigravity** and **OpenCode**. Any model picking this project up should be able to
+> continue from this file plus `docs/PROJECT_STATE.md` and `git log`.
 
 ---
 
-## Workspace Structure
+## Current State (2026-11-29)
+
+| Item | Value |
+|---|---|
+| Local HEAD | `5e354c0` — per-video YouTube bundle folders + agent coordination protocol |
+| Last full green suite | `a46dc72` — 19/19 tests |
+| Test methods defined | 28 |
+| Verified in this session | 5/5 `VideoBundleServiceTest`, Spring context load, `mvn compile` |
+| Working tree | Antigravity WIP (9 modified files, uncommitted) |
+| Delivered media | `output/homeboy-night-rain-preview-300s.mp4` (5 min, 1920×1080, 30 fps, AAC) |
+| GitHub | behind local by 1 commit (not yet pushed) |
+
+**Two agents edit this repo concurrently.** Read `docs/coordination/PROTOCOL.md`
+and `docs/coordination/CLAIMS.md` before touching any file. Run
+`scripts\agent_sync.ps1` first.
+
+---
+
+## Environment (verified on this machine)
+
+| Tool | Version | Notes |
+|---|---|---|
+| Java (Temurin) | 21.0.10 LTS | on PATH |
+| Maven | 3.10.2 | `C:\Users\hp\tools\apache-maven-3.10.2\bin` |
+| FFmpeg / FFprobe | 9.1-full_build (Gyan) | on PATH; `h264_nvenc` available |
+| SQLite | 3.47.1 | embedded, `config/agentforge.db` |
+| Python 3 | Pillow + NumPy | `scripts/animate_scene.py` |
+| FluidSynth | via SoundFont path | `assets/audio/soundfonts/FluidR3_GM.sf2` (145 MB) |
+| OBS Studio | **not installed** | broadcasting is FFmpeg RTMP for now |
+| Hardware | HP Victus 15 — i5-12450H, GTX 1650 4 GB VRAM, 8 GB RAM | no local video-model inference |
+
+---
+
+## What Actually Works (verified in code)
+
+**Orchestration & persistence**
+- Spring Boot 3.4.1 app, JPA + SQLite, seeded scenes / characters / stream profiles.
+- 10-stage production pipeline with per-stage status, retry and resume
+  (`ProductionSupervisor`, `ProductionPipelineService`).
+- Time-aware scene selection by local hour + season (5 profiles).
+- SEO title / hashtag generation, peak-hour scheduling analysis.
+
+**Media**
+- `FfmpegMediaService` — loop creation, multi-track audio stitching with 3 s
+  crossfades, elapsed-timer overlay, exact-duration assembly, ffprobe metadata.
+- `scripts/animate_scene.py` v5 — layered 2D scene animator: elastic mesh warps
+  for torso/head/hand/cat/leaves, eyelid blink rig, window-masked rain/petals/dust,
+  mug steam, lamp + laptop glow. Renders 1920×1080 loops piped straight to FFmpeg.
+- `ProceduralLofiEngine` — procedural WAV synthesis (music, ambience, foley) with
+  seeded reproducibility; EBU R128 normalisation to −16 LUFS via `AudioQualityValidator`.
+- `SoundFontLofiService` — MIDI composition rendered through FluidSynth + GM SoundFont.
+
+**Delivery & broadcast prep**
+- `QualityAssuranceAgent` — duration, resolution, codec checks on rendered media.
+- `StreamingAgent` — RTMP readiness checks + sanitized command builder (no key logging).
+- `ExactScheduleExecutionService` — `@Scheduled(5000)` exact-time trigger loop.
+- `VideoBundleService` — per-video dated YouTube upload bundle (see below).
+
+---
+
+## What Does **Not** Work Yet (honest gaps)
+
+1. **Character articulation.** `animate_scene.py` warps rectangles of a *single
+   flattened illustration*. There is no skeleton, no joint chain, no pose library.
+   The writing hand shears and the pen ghosts at the peak of its cycle. This is the
+   main visual gap against the reference clip.
+2. **The base art is derived from the reference video.** Measured correlation
+   **0.961** between `assets/animations/layers/night-rain/base_room.png` and frame 0
+   of the supplied reference. We are animating a near-copy of that still, not a
+   newly authored scene.
+3. **Loop repetition.** The current master loop is ~13.3 s and repeats ~22 times in
+   a 5-minute video. A 72 s multi-action loop is in progress (Antigravity).
+4. **Frame-rate mismatch.** Loops render at 24 fps into a 30 fps container →
+   uneven frame duplication (judder).
+5. **Broadcasting is not implemented.** `ExactScheduleExecutionService` logs a
+   sanitized RTMP command and flips status to `LIVE`; it never spawns FFmpeg.
+   Nothing is actually pushed to YouTube.
+6. **Audio dynamics are flat.** Measured final mix: −17.2 LUFS, **LRA 1.7 LU**.
+   Loudness is acceptable; dynamic range is not.
+7. **No web UI.** REST only.
+
+---
+
+## Architecture (actual, not aspirational)
 
 ```text
-AI-Streaming/
-├── src/
-│   ├── main/
-│   │   ├── java/com/aistreaming/agentforge/
-│   │   │   ├── AgentForgeApplication.java           # Spring Boot entry point & startup diagnostics
-│   │   │   ├── agent/
-│   │   │   │   ├── Agent.java                       # Base interface for all agents
-│   │   │   │   ├── PlannerAgent.java                # Requirement validation & production planning
-│   │   │   │   ├── CreativeDirectorAgent.java       # Visual continuity, brief builder & overlay specs
-│   │   │   │   └── ProductionPlan.java              # Structured production plan record
-│   │   │   ├── config/
-│   │   │   │   ├── AgentForgeProperties.java        # Type-safe @ConfigurationProperties
-│   │   │   │   └── SeedDataInitializer.java         # Auto-seeds 5 scenes, character, & default stream
-│   │   │   ├── controller/
-│   │   │   │   ├── HealthController.java            # /api/health (DB counts, FFmpeg toolchain status)
-│   │   │   │   └── StreamController.java            # /api/streams, /api/scenes, /api/audio, etc.
-│   │   │   ├── model/
-│   │   │   │   ├── StreamSession.java               # Stream configuration & lifecycle entity
-│   │   │   │   ├── PipelineStage.java               # Stage-by-stage status & failure recovery
-│   │   │   │   ├── SceneProfile.java                # Time-aware scene configurations & palettes
-│   │   │   │   ├── AudioTrack.java                  # Reusable music/ambience tracks & license gates
-│   │   │   │   └── StreamCharacter.java             # Reusable character pool (public & members-only)
-│   │   │   ├── pipeline/
-│   │   │   │   ├── ProductionSupervisor.java        # Orchestrator & retry/resume manager
-│   │   │   │   └── ProductionPipelineService.java   # 10-stage lifecycle service & planning handoff
-│   │   │   ├── repository/                          # Spring Data JPA repositories
-│   │   │   │   ├── StreamSessionRepository.java
-│   │   │   │   ├── PipelineStageRepository.java
-│   │   │   │   ├── SceneProfileRepository.java
-│   │   │   │   ├── AudioTrackRepository.java
-│   │   │   │   └── StreamCharacterRepository.java
-│   │   │   └── service/
-│   │   │       ├── TimeAwareSceneSelector.java      # Dynamic scene selection by time & season
-│   │   │       ├── StreamTitleGenerator.java        # Clickbait study titles & trending SEO hashtags
-│   │   │       ├── StreamScheduler.java             # Peak study traffic analysis & schedule nudging
-│   │   │       ├── AudioLibraryService.java         # YouTube-safe license gates & favourite scoring
-│   │   │       └── MediaToolHealthService.java      # FFmpeg/FFprobe process health checker
-│   │   └── resources/
-│   │       └── application.properties               # Database, logging, and AgentForge config
-│   └── test/
-│       └── java/com/aistreaming/agentforge/
-│           ├── AgentForgeApplicationTests.java      # Application context verification
-│           ├── pipeline/ProductionPipelineIntegrationTest.java # End-to-end pipeline & seeding test
-│           └── service/
-│               ├── TimeAwareSceneSelectorTest.java  # Day/Night/Season time-aware test cases
-│               ├── StreamTitleAndSchedulerTest.java # Clickbait SEO & scheduling peak tests
-│               └── AudioLibraryServiceTest.java     # YouTube license safety & retention tests
-├── assets/
-│   ├── characters/
-│   │   ├── reference_main_character.jpg             # User reference image for Home Boy
-│   │   ├── homeboy_channel_logo.jpg                 # Generated 2D anime YouTube channel profile icon
-│   │   ├── homeboy_channel_banner.jpg               # Generated YouTube channel header banner
-│   │   └── homeboy_watermark.png                    # Generated video corner watermark badge
-│   ├── backgrounds/                                 # Scene background assets per time profile
-│   ├── audio/                                       # Reusable lofi beats & ambience tracks
-│   └── animations/                                  # 15-second loop segments & sprite sequences
+src/main/java/com/aistreaming/agentforge/
+├── AgentForgeApplication.java          Spring Boot entry + @EnableScheduling
+├── agent/
+│   ├── Agent.java                      base interface
+│   ├── PlannerAgent.java               requirement validation → ProductionPlan
+│   ├── CreativeDirectorAgent.java      visual continuity brief, overlay specs
+│   ├── VideoProductionAgent.java       loop + audio + assembly orchestration
+│   ├── QualityAssuranceAgent.java      ffprobe-based media checks
+│   └── StreamingAgent.java             RTMP readiness + sanitized command
 ├── config/
-│   ├── stream-study-session-01.yml                  # Comprehensive YAML stream profile
-│   └── agentforge.db                                # SQLite runtime database
-├── output/                                          # Rendered media segments & final video
-├── logs/                                            # Application & production log output
-├── scripts/                                         # FFmpeg rendering & automation scripts
-├── pom.xml                                          # Maven build configuration
-├── .gitattributes                                   # LF line-ending normalization
-├── .gitignore                                       # Secret, build, and media exclusions
-└── README.md                                        # Master project tracker & handoff doc
+│   ├── AgentForgeProperties.java       typed agentforge.* config
+│   └── SeedDataInitializer.java        seeds scenes, character, stream
+├── controller/
+│   ├── HealthController.java           /api/health
+│   ├── StreamController.java           streams, scenes, audio, schedule, metadata
+│   └── VideoBundleController.java      produce-bundle, bundles
+├── model/                              StreamSession, SceneProfile, AudioTrack,
+│                                       StreamCharacter, PipelineStage, ThemeAudioProfile
+├── pipeline/
+│   ├── ProductionSupervisor.java       stage transitions, retries
+│   └── ProductionPipelineService.java  10-stage lifecycle + metadata bundle
+├── repository/                         5 Spring Data JPA repositories
+└── service/
+    ├── TimeAwareSceneSelector.java
+    ├── StreamTitleGenerator.java
+    ├── StreamScheduler.java
+    ├── AudioLibraryService.java
+    ├── MediaToolHealthService.java
+    ├── FfmpegMediaService.java
+    ├── ProceduralLofiEngine.java
+    ├── SoundFontLofiService.java
+    ├── AudioQualityValidator.java
+    ├── ExactScheduleExecutionService.java
+    └── VideoBundleService.java
 ```
 
----
-
-## Architecture & Design Principles
-
-### 1. Technology Stack
-- **Language**: Java 21 LTS (Eclipse Temurin)
-- **Framework**: Spring Boot 3.4.1 (Web, Data JPA, Lombok)
-- **Persistence**: SQLite with Hibernate Community Dialect
-- **Media Engine**: FFmpeg 9.1 (Gyan full build)
-- **AI / Multi-Agent**: LangChain4j & provider-neutral orchestrator
-- **Communication Protocol**: Structured JSON / REST API / Agent handoffs
-
-### 2. Time-Aware Scene System
-Streams dynamically adapt their visual and audio environment to match real-world local time and season, preventing jarring contradictions (e.g., viewers studying on a bright spring afternoon will not see a rainy midnight scene):
-
-| Time Window | Season | Scene Profile | Mood & Aesthetic | Audio & Ambience |
-|-------------|--------|---------------|------------------|------------------|
-| 20:00 – 06:00 | Any | `night-rain` | Rainy night, warm amber lamp, wet window | Rain on glass, soft city, warm lofi |
-| 06:00 – 11:00 | Spring/Summer | `day-spring-morning` | Soft golden sunlight, cherry blossom petals | Birds chirping, gentle breeze, energetic lofi |
-| 11:00 – 17:00 | Spring/Autumn | `day-spring` | Bright daylight, cherry blossoms outside | Wind, distant nature, light focus lofi |
-| 11:00 – 17:00 | Summer | `day-summer-bright` | High sunshine, lush green window view | Summer breeze, cicadas, upbeat lofi |
-| 17:00 – 20:00 | Any | `evening-golden-hour` | Warm orange/dusk sunset, city silhouette | Distant evening city, determined lofi |
-
-### 3. Reusable YouTube-Safe Audio Library
-- **Permanent Track Storage**: Audio tracks are cataloged in SQLite with license metadata, genre, mood, and compatible scene tags.
-- **Copyright & Monetization Gate**: Tracks with `UNKNOWN` or `CREATIVE_COMMONS_BY_NC` licenses are strictly prohibited from streams.
-- **Audience Retention & Favorites**: High-retention tracks are scored and flagged as favorites, prioritizing them for future stream re-use.
-
-### 4. Clickbait SEO & Peak Scheduling
-- **Title Generator**: Scene-tailored emotional hooks with duration markers and emojis (e.g., `"you WON'T FALL ASLEEP studying to this 🎧 | 2-Hour lofi night session"`).
-- **Hashtags**: Automated ranking of high-volume keywords (`#lofi`, `#studymusic`, `#deepfocus`) combined with scene tags (`#lofirain`, `#cherryblossomlofi`).
-- **Peak Schedule Engine**: Identifies prime study traffic windows (Sunday–Wednesday 17:00–22:00 IST, Saturday morning 10:00 IST) and automatically nudges streams away from social drop-off days (Thursday & Friday nights).
-
-### 5. Multi-Character & Members-Only Roadmap
-The `StreamCharacter` entity supports individual or group study sessions. A planned expansion introduces **Members-Only Group Study Streams** featuring a collaborative study room with multiple male and female anime characters studying together.
-
----
-
-## Production Pipeline Status
+Media assets:
 
 ```text
-[1] REQUIREMENTS (Completed)
-        ↓
-[2] PLANNING (Completed)
-        ↓
-[3] ASSET PREPARATION (Active - Brand & Art Built)
-        ↓
-[4] ANIMATION & AUDIO (Ready for loop assembly)
-        ↓
-[5] VIDEO ASSEMBLY (FFmpeg Pre-rendered Loop + Timer)
-        ↓
-[6] QUALITY ASSURANCE (Duration, FPS, Audio Check)
-        ↓
-[7] USER APPROVAL (Mandatory explicit sign-off)
-        ↓
-[8] STREAM CONFIG & BROADCASTING (OBS / RTMP)
-        ↓
-[9] MONITORING & RECOVERY (Supervisor loop)
+assets/
+├── characters/       channel logo, banner, watermark, reference image
+├── backgrounds/      per-scene stills (night_rain_study.jpg, …)
+├── animations/       <scene>.mp4 master loops + layers/<scene>/base_room.png
+├── audio/
+│   ├── lofi-hiphop/<scene>/*.m4a     licensed music
+│   ├── ambience/<scene>/*.m4a        rain, breeze
+│   ├── foley/study-room-foley.m4a    cat, writing, pages, coffee, yawn
+│   └── soundfonts/FluidR3_GM.sf2
 ```
 
 ---
 
-## Implementation Progress
+## Production Pipeline (10 stages)
 
-| Phase | Description | Status | Commit / Notes |
-|-------|-------------|--------|----------------|
-| 1 | Project Inspection & Environment Setup | ✅ Complete | Commit `63f96cd` (Java 21, Maven 3.10.2, FFmpeg 9.1 verified) |
-| 2 | Foundation & Persistence | ✅ Complete | Commit `63f96cd` & `f254a9e` (Spring Boot, JPA, SQLite) |
-| 3 | Agent Orchestration & Services | ✅ Complete | Commit `f254a9e` (Supervisor, Planner, Creative Director, Scheduler) |
-| 4 | Stream Configuration & Brand Setup | ✅ Complete | Configured for channel "Home Boy", time-aware scenes, clickbait SEO |
-| 5 | Asset Preparation | 🔄 In Progress | Logo, banner, watermark created; character & audio assets in progress |
-| 6 | Media Production (FFmpeg) | ⏳ Next | 15s seamless loop + elapsed timer overlay + audio mix pipeline |
-| 7 | Quality Assurance | ⏳ Pending | Automated media duration, resolution, audio level validation |
-| 8 | Broadcasting (OBS / FFmpeg) | ⏳ Pending | YouTube RTMP broadcast controls & stream health monitoring |
-| 9 | UI & Management | ⏳ Pending | REST endpoints active; web dashboard to follow |
-| 10 | Testing & Documentation | ✅ Active | 12 automated unit/integration tests passing cleanly |
+```text
+REQUIREMENTS → PLANNING → ASSET_PREPARATION → ANIMATION_AUDIO
+     → VIDEO_ASSEMBLY → QUALITY_ASSURANCE → USER_APPROVAL
+     → STREAM_CONFIGURATION → BROADCASTING → MONITORING
+```
+
+Each stage persists its own status, retry count, notes and error, so a failed
+production resumes from the failed stage rather than restarting.
 
 ---
 
-## How to Build, Test, and Run
+## Video Delivery Contract
 
-### Run Automated Tests
+A video is **not delivered** until its bundle folder exists:
+
+```text
+output/<title-slug>_<YYYY-MM-DD_HH-mm>/
+├── <title-slug>.mp4
+├── thumbnail-1280x720.jpg          YouTube required size
+├── thumbnail-1920x1080.jpg
+├── youtube-metadata.txt            title + alternatives + description + hashtags
+├── <title-slug>-youtube-metadata.txt   sidecar (QA-suite compatible)
+└── bundle.json                     machine-readable record
+```
+
+```powershell
+POST /api/streams/{id}/produce-bundle?preview=true&seconds=1800
+GET  /api/bundles
+```
+
+The folder name carries the **publish date and time**, so a bundle is
+self-identifying months later.
+
+---
+
+## Exact-Time Publishing
+
+```powershell
+POST /api/streams/{id}/schedule?targetTime=2026-11-30T20:00&mode=PREMIERE
+```
+
+Stores the requested time verbatim with `exactTimeLock = true`; `StreamScheduler`
+is never allowed to nudge it. `ExactScheduleExecutionService` polls every 5 s and
+triggers at the first tick at or after the target.
+
+**Limitation:** the trigger currently only records intent — it does not spawn an
+RTMP push. See "What Does Not Work Yet" #5.
+
+---
+
+## Build, Test, Run
+
 ```powershell
 $env:PATH += ";C:\Users\hp\tools\apache-maven-3.10.2\bin"
 cd "C:\AI Models Idea\Antigravity_Workspace\AI-Streaming"
-mvn test
-```
-*Current test suite: 12 tests running against in-memory SQLite, verifying application context, pipeline transitions, time classification, SEO titles, scheduling nudges, and audio monetization filtering.*
 
-### Run Spring Boot Application
+mvn test                 # full suite
+mvn spring-boot:run      # starts on :8080
+```
+
+Full QA suite (Maven + loop probe + metadata sidecar):
+
 ```powershell
-$env:PATH += ";C:\Users\hp\tools\apache-maven-3.10.2\bin"
-cd "C:\AI Models Idea\Antigravity_Workspace\AI-Streaming"
-mvn spring-boot:run
+powershell -ExecutionPolicy Bypass -File scripts\run_qa_suite.ps1
+powershell -ExecutionPolicy Bypass -File scripts\run_qa_suite.ps1 -CheckVideo "output\<bundle>\<video>.mp4"
 ```
-Once started, the following REST endpoints are available:
-- `GET http://localhost:8080/api/health` — Platform status, database entity counts, FFmpeg toolchain verification.
-- `GET http://localhost:8080/api/streams` — List active stream configurations.
-- `GET http://localhost:8080/api/streams/preview-now?durationMinutes=120` — Real-time scene, title, hashtags, and schedule evaluation for the current instant.
-- `GET http://localhost:8080/api/scenes` — All 5 time-aware scene profiles.
-- `GET http://localhost:8080/api/characters` — Configured characters (`Home Boy` etc.).
-- `GET http://localhost:8080/api/audio` — Catalog of YouTube-safe audio tracks.
+
+Agent coordination report:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\agent_sync.ps1
+```
 
 ---
 
-## Git Conventions & Commit History
+## REST API
 
-- `63f96cd` — `build: Phase 1 foundation — Spring Boot scaffold, Maven 3.10.2, FFmpeg 9.1 verified`
-- `1fc19e9` — `feat: time-aware scene system + title/hashtag generator + stream config`
-- `f254a9e` — `feat: Phase 2/3 persistence, agent planning, audio library, and REST API`
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | DB counts, FFmpeg toolchain status |
+| GET | `/api/streams` | list stream configurations |
+| POST | `/api/streams` | create stream + pipeline stages |
+| GET | `/api/streams/{id}` | stream + stage status |
+| POST | `/api/streams/{id}/plan` | planning handoff |
+| POST | `/api/streams/{id}/produce` | full render + QA |
+| POST | `/api/streams/{id}/produce-preview` | short preview render |
+| POST | `/api/streams/{id}/produce-bundle` | render + dated YouTube bundle |
+| GET | `/api/bundles` | list delivered bundles |
+| POST | `/api/streams/{id}/approve` | explicit user sign-off |
+| POST | `/api/streams/{id}/schedule` | lock exact publish time |
+| GET | `/api/streams/{id}/metadata` | title/description/hashtags/thumbnail |
+| GET | `/api/streams/{id}/broadcast-readiness` | RTMP pre-flight blockers |
+| GET | `/api/streams/preview-now` | scene + title + schedule for this instant |
+| GET | `/api/scenes` · `/api/characters` | catalogues |
+| GET/POST | `/api/audio` · `/api/audio/generate` · `/api/audio/library` | audio library |
 
 ---
 
-*Last updated: 2026-11-29 | Maintained by AgentForge Engineering Team*
+## Scene Profiles
+
+| Window | Season | Profile | Mood |
+|---|---|---|---|
+| 20:00–06:00 | any | `night-rain` | rainy night, warm lamp, cool city |
+| 06:00–11:00 | spring/summer | `day-spring-morning` | soft morning light, blossom petals |
+| 11:00–17:00 | spring/autumn | `day-spring` | bright daylight, blossoms |
+| 11:00–17:00 | summer | `day-summer-bright` | high sun, lush green |
+| 17:00–20:00 | any | `evening-golden-hour` | warm dusk, city silhouette |
+
+---
+
+## Reference Benchmark
+
+`Boy_writing_and_cat_sleeping_a76a8530_1080p.mp4` — 1920×1080, 24 fps, 190 frames,
+7.93 s, H.264 + AAC 48 kHz stereo.
+
+Measured: motion peaks at **3.2–5.3 s** (a page turn), otherwise near-still
+(31/189 frames below 0.5 mean frame-difference). Camera locked. Rain confined to
+the window mask. Audio is quiet room tone (−39.5 LUFS, LRA 5.2) — not music.
+
+Full analysis: `docs/REFERENCE_VIDEO_ANALYSIS.md`.
+
+---
+
+## Roadmap to the 30-Minute Premiere
+
+1. **Articulated character rig** — sliced layers + forward kinematics
+   (shoulder→elbow→wrist→pen), pen tip constrained to the notebook, procedural
+   ink reveal. Replaces mesh warping.
+2. **Multi-action master loop** — 72 s behavioural cycle, 30 fps, seamless.
+3. **Foley synchronised to visuals** — cat purr, pencil, page turn, mug clink, sip, yawn.
+4. **Real broadcaster** — FFmpeg RTMP push with `-stream_loop -1`, process
+   monitoring, auto-restart, dry-run mode.
+5. **Automated visual QA** — frozen-frame detection, hand/pen coherence, loop seam.
+
+Runbook: `docs/PREMIERE_RUNBOOK.md`.
+
+---
+
+## Working With Two Agents
+
+- Shared blackboard: `docs/coordination/` (`PROTOCOL.md`, `CLAIMS.md`, `MESSAGES.md`).
+- Claim a file before editing it; never commit the other agent's uncommitted work.
+- Commit messages end with `[antigravity]` or `[opencode]`.
+- Never `git add -A`, never `reset --hard`, never force-push.
+
+---
+
+## Change Log
+
+| Commit | Agent | Change |
+|---|---|---|
+| `5e354c0` | opencode | per-video dated YouTube bundle folders + agent coordination protocol |
+| `a46dc72` | antigravity | realistic ROI elastic scene animator v5, seamless loop prep, audio QA trim |
+| `61066aa` | antigravity | SoundFont FluidSynth lofi MIDI engine + layered 2D scene animator |
+| `2dc682e` | antigravity | remove camera pan/zoom, support animated MP4 loops |
+| `709e322` | antigravity | multi-angle breathing camera loop + soothing audio engine |
+
+---
+
+*Last updated: 2026-11-29 · maintained by Antigravity + OpenCode*
