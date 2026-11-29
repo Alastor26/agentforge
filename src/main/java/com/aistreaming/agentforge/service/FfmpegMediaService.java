@@ -74,6 +74,8 @@ public class FfmpegMediaService {
                 width, height, width, height));
         cmd.add("-c:v");
         cmd.add("libx264");
+        cmd.add("-preset");
+        cmd.add("veryfast");
         cmd.add("-r");
         cmd.add(String.valueOf(fps));
         cmd.add("-pix_fmt");
@@ -346,7 +348,7 @@ public class FfmpegMediaService {
 
         log.info("[FfmpegMedia] Assembling {}s stream video ({}fps, timer={}) to: {}",
                 totalSeconds, fps, enableTimer, outputVideo);
-        return executeCommand(cmd, Math.max(300, totalSeconds / 4));
+        return executeCommand(cmd, Math.max(600, totalSeconds / 2));
     }
 
     /**

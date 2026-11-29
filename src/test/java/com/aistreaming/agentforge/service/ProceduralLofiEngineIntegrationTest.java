@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 
 import java.nio.file.Files;
@@ -20,6 +22,17 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
 class ProceduralLofiEngineIntegrationTest {
+
+    @TempDir
+    static Path testWorkspace;
+
+    @DynamicPropertySource
+    static void overridePaths(DynamicPropertyRegistry registry) {
+        String ws = testWorkspace.toAbsolutePath().toString().replace("\\", "/");
+        registry.add("agentforge.workspace", () -> ws);
+        registry.add("agentforge.output-dir", () -> ws + "/output");
+        registry.add("agentforge.assets-dir", () -> ws + "/assets");
+    }
 
     @Autowired
     private ProceduralLofiEngine lofiEngine;
@@ -55,8 +68,8 @@ class ProceduralLofiEngineIntegrationTest {
         }
 
         // Verify crossfade stitching + ambience layering works cleanly
-        Path t1 = Path.of(batch.approvedTracks().get(0).getFilePath());
-        Path t2 = Path.of(batch.approvedTracks().get(1).getFilePath());
+        Path t1 = testWorkspace.resolve(batch.approvedTracks().get(0).getFilePath());
+        Path t2 = testWorkspace.resolve(batch.approvedTracks().get(1).getFilePath());
         Path stitchedOut = tempDir.resolve("stitched.m4a");
         FfmpegMediaService.ProcessResult stitchRes = ffmpegMediaService.stitchAndMixAudio(
                 List.of(t1, t2), null, stitchedOut, 0.70, 0.30, 15

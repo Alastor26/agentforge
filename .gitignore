@@ -52,15 +52,21 @@ secrets.yaml
 *.key
 *.pem
 
+# Python cache
+__pycache__/
+*.pyc
+
 # Large assets — manage separately
 assets/audio/*.mp3
 assets/audio/*.wav
 assets/audio/*.flac
 assets/audio/*.m4a
 assets/audio/**/*.m4a
+assets/audio/soundfonts/*.sf2
 assets/backgrounds/*.png
 assets/backgrounds/*.jpg
 assets/characters/*.png
 assets/characters/*.jpg
 assets/animations/*.mp4
 assets/animations/*.gif
+assets/animations/layers/

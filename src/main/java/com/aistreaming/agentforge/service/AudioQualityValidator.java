@@ -43,6 +43,14 @@ public class AudioQualityValidator {
      * Applies warmth low-pass filtering and -16 LUFS EBU R128 loudness normalization.
      */
     public boolean normalizeAndShape(Path rawInput, Path outputFile, ThemeAudioProfile profile) {
+        return normalizeAndShape(rawInput, outputFile, profile, 0);
+    }
+
+    /**
+     * Applies warmth low-pass filtering, -16 LUFS EBU R128 loudness normalization,
+     * and trims cleanly to {@code targetDurationSeconds} (removing trailing reverb dead-air).
+     */
+    public boolean normalizeAndShape(Path rawInput, Path outputFile, ThemeAudioProfile profile, int targetDurationSeconds) {
         try {
             if (outputFile.getParent() != null) {
                 Files.createDirectories(outputFile.getParent());
@@ -51,20 +59,29 @@ public class AudioQualityValidator {
             log.warn("[AudioQA] Could not create output dir: {}", ex.getMessage());
         }
 
-        String filterChain = String.format(
+        StringBuilder filterChain = new StringBuilder(String.format(
                 "lowpass=f=%d,loudnorm=I=-16:TP=-1.5:LRA=11",
                 profile.getLowPassCutoffHz()
-        );
+        ));
+        if (targetDurationSeconds > 2) {
+            filterChain.append(String.format(",afade=t=out:st=%.2f:d=0.4", targetDurationSeconds - 0.4));
+        }
 
-        List<String> cmd = List.of(
+        List<String> cmd = new ArrayList<>(List.of(
                 toolHealthService.getFfmpegPath(), "-y",
-                "-i", rawInput.toAbsolutePath().toString(),
-                "-af", filterChain,
+                "-i", rawInput.toAbsolutePath().toString()
+        ));
+        if (targetDurationSeconds > 0) {
+            cmd.add("-t");
+            cmd.add(String.valueOf(targetDurationSeconds));
+        }
+        cmd.addAll(List.of(
+                "-af", filterChain.toString(),
                 "-c:a", "aac",
                 "-b:a", "192k",
                 "-ar", "44100",
                 outputFile.toAbsolutePath().toString()
-        );
+        ));
 
         CommandOutput res = runFfmpeg(cmd, 120);
         if (!res.success()) {

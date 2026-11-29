@@ -116,7 +116,7 @@ public class ProceduralLofiEngine {
                 synthesizeToWav(tempWav, theme, bpm, durationSeconds, seed, false);
             }
 
-            boolean normalized = qualityValidator.normalizeAndShape(tempWav, finalOutput, theme);
+            boolean normalized = qualityValidator.normalizeAndShape(tempWav, finalOutput, theme, durationSeconds);
             if (!normalized) {
                 return new TrackGenerationOutcome(false, null, "FFmpeg normalization failed for " + slug);
             }

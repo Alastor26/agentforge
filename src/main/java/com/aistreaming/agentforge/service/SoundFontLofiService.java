@@ -152,7 +152,8 @@ public class SoundFontLofiService {
         Random rng = new Random(seed);
 
         double totalBeats = (durationSeconds * bpm) / 60.0;
-        int totalBars = Math.max(4, (int) Math.ceil(totalBeats / 4.0));
+        // Add +1 bar padding so FluidSynth never decays into trailing silence before target durationSeconds
+        int totalBars = Math.max(4, (int) Math.ceil(totalBeats / 4.0) + 1);
         long barTicks = PPQ * 4L;
 
         for (int bar = 0; bar < totalBars; bar++) {

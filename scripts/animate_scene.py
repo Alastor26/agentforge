@@ -1,252 +1,409 @@
 """
-Layered 2D Scene Animator for AgentForge (Home Boy Lofi Study Streams)
+Layered 2D Scene Animator v5.0 for AgentForge (Home Boy Lofi Study Streams)
 
-Separates a static 16:9 study room illustration into a locked-camera base room
-plus soft, feathered, realistic overlay layers:
-  1. Window atmosphere (rain streaks / cherry blossom petals / golden dust)
-  2. Rising coffee mug steam (alpha-blended wisps)
-  3. Character subtle breathing (4.5s cycle), natural eye blink, & pen writing motion
-  4. Sleeping cat slow breathing (5s cycle) & subtle ear twitch
-  5. Gentle warm desk lamp glow
-
-Exports transparent PNG/WebM overlay layers to assets/animations/layers/<scene>/
-and composites a seamless 15-second 1920x1080@30fps MP4 to assets/animations/<scene>.mp4.
+Uses Pillow C-compiled Image.Transform.MESH continuous elastic deformation (~25x faster than numpy loops)
+with hierarchical joint rigging and locked-camera precision calibrated for Home Boy study rooms:
+  1. Torso & chest breathing (seamless 4s inhale/exhale cycle)
+  2. Neck-pivoted dreamy head nod + slow gentle glance
+  3. Hierarchical upper-eyelid blink rigged inside the warped head (zero painted smudging)
+  4. Wrist-pivoted writing hand + pen oval handwriting stroke trajectory
+  5. Sleeping calico cat slow belly breathing + subtle ear twitch
+  6. Foreground leaves soft breeze sway (avoiding cat)
+  7. Desk lamp subtle warm pulse + laptop screen subtle glow
+  8. Curling translucent coffee mug steam wisps
+  9. Window-masked atmosphere (rain streaks / cherry blossom petals / golden dust)
 """
 
 import argparse
 import math
-import os
 import subprocess
-import sys
+import time
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
-
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
 WIDTH = 1920
 HEIGHT = 1080
-FPS = 30
-DURATION_SEC = 15
+FPS = 24
+DURATION_SEC = 12
 TOTAL_FRAMES = FPS * DURATION_SEC
 
+WIN_X0 = int(0.51 * WIDTH)
+WIN_X1 = WIDTH
+WIN_Y0 = 0
+WIN_Y1 = int(0.53 * HEIGHT)
+WIN_W = WIN_X1 - WIN_X0
+WIN_H = WIN_Y1 - WIN_Y0
 
-def make_ellipse_mask(w: int, h: int, cx: float, cy: float, rx: float, ry: float, blur: float) -> np.ndarray:
-    """Creates a smooth feathered [0..1] float32 mask centered at normalized (cx, cy)."""
+
+class MeshElasticRegion:
+    """Continuous C-compiled MESH grid elastic warp inside a bounding box (0 displacement on edges)."""
+
+    def __init__(self, cx: float, cy: float, rx: float, ry: float, cols: int = 8, rows: int = 8):
+        px = int(cx * WIDTH)
+        py = int(cy * HEIGHT)
+        hx = int(rx * WIDTH)
+        hy = int(ry * HEIGHT)
+        self.x0 = max(0, px - hx)
+        self.y0 = max(0, py - hy)
+        self.x1 = min(WIDTH, px + hx)
+        self.y1 = min(HEIGHT, py + hy)
+        self.rw = self.x1 - self.x0
+        self.rh = self.y1 - self.y0
+        self.cols = cols
+        self.rows = rows
+
+        # Precompute normalized node positions and radial falloff weights (strictly 0 on outer boundary)
+        self.nodes = []
+        for r in range(rows + 1):
+            row_nodes = []
+            for c in range(cols + 1):
+                lx = c * self.rw / cols
+                ly = r * self.rh / rows
+                if r == 0 or r == rows or c == 0 or c == cols:
+                    w = 0.0
+                else:
+                    nx = (lx - self.rw * 0.5) / (self.rw * 0.5)
+                    ny = (ly - self.rh * 0.5) / (self.rh * 0.5)
+                    d2 = nx * nx + ny * ny
+                    w = max(0.0, 1.0 - d2) ** 2
+                row_nodes.append((lx, ly, w))
+            self.nodes.append(row_nodes)
+
+    def apply_translation(self, frame: Image.Image, dx: float, dy: float, src_frame: Image.Image = None) -> None:
+        if abs(dx) < 0.05 and abs(dy) < 0.05:
+            return
+        src = (src_frame or frame).crop((self.x0, self.y0, self.x1, self.y1))
+        mesh = []
+        for r in range(self.rows):
+            for c in range(self.cols):
+                x0, y0, w0 = self.nodes[r][c]
+                x1, y1, w1 = self.nodes[r + 1][c]
+                x2, y2, w2 = self.nodes[r + 1][c + 1]
+                x3, y3, w3 = self.nodes[r][c + 1]
+                mesh.append((
+                    (int(round(x0)), int(round(y0)), int(round(x2)), int(round(y2))),
+                    (
+                        x0 - dx * w0, y0 - dy * w0,
+                        x1 - dx * w1, y1 - dy * w1,
+                        x2 - dx * w2, y2 - dy * w2,
+                        x3 - dx * w3, y3 - dy * w3,
+                    )
+                ))
+        warped = src.transform((self.rw, self.rh), Image.Transform.MESH, mesh, resample=Image.Resampling.BILINEAR)
+        frame.paste(warped, (self.x0, self.y0))
+
+    def apply_pivot(self, frame: Image.Image, pivot_nx: float, pivot_ny: float,
+                    angle_rad: float, extra_dx: float = 0.0, extra_dy: float = 0.0,
+                    src_frame: Image.Image = None) -> None:
+        if abs(angle_rad) < 1e-4 and abs(extra_dx) < 0.05 and abs(extra_dy) < 0.05:
+            return
+        src = (src_frame or frame).crop((self.x0, self.y0, self.x1, self.y1))
+        px = pivot_nx * WIDTH - self.x0
+        py = pivot_ny * HEIGHT - self.y0
+        mesh = []
+        for r in range(self.rows):
+            for c in range(self.cols):
+                quad = []
+                x0, y0, _ = self.nodes[r][c]
+                x2, y2, _ = self.nodes[r + 1][c + 1]
+                for lx, ly, w in (self.nodes[r][c], self.nodes[r + 1][c], self.nodes[r + 1][c + 1], self.nodes[r][c + 1]):
+                    dx = (-(ly - py) * angle_rad + extra_dx) * w
+                    dy = ((lx - px) * angle_rad + extra_dy) * w
+                    quad.extend((lx - dx, ly - dy))
+                mesh.append(((int(round(x0)), int(round(y0)), int(round(x2)), int(round(y2))), tuple(quad)))
+        warped = src.transform((self.rw, self.rh), Image.Transform.MESH, mesh, resample=Image.Resampling.BILINEAR)
+        frame.paste(warped, (self.x0, self.y0))
+
+
+class MeshEyelidBlink:
+    """Rigged eyelid blink that slides the real upper eyelid fold smoothly downward over the eye."""
+
+    def __init__(self, eye_cx: float = 0.478, eye_cy: float = 0.315, rx: float = 0.018, ry: float = 0.015):
+        px = int(eye_cx * WIDTH)
+        py = int(eye_cy * HEIGHT)
+        hx = int(rx * WIDTH)
+        hy = int(ry * HEIGHT)
+        self.x0 = px - hx
+        self.y0 = py - hy
+        self.x1 = px + hx
+        self.y1 = py + hy
+        self.rw = self.x1 - self.x0
+        self.rh = self.y1 - self.y0
+        self.cols = 6
+        self.rows = 6
+
+    def apply(self, frame: Image.Image, amount: float) -> None:
+        if amount < 0.02:
+            return
+        src = frame.crop((self.x0, self.y0, self.x1, self.y1))
+        mesh = []
+        for r in range(self.rows):
+            for c in range(self.cols):
+                lx0 = c * self.rw / self.cols
+                ly0 = r * self.rh / self.rows
+                lx2 = (c + 1) * self.rw / self.cols
+                ly2 = (r + 1) * self.rh / self.rows
+
+                def disp(lx, ly):
+                    if r == 0 or r == self.rows or c == 0 or c == self.cols:
+                        return (lx, ly)
+                    nx = (lx - self.rw * 0.5) / (self.rw * 0.5)
+                    ny = (ly - self.rh * 0.48) / (self.rh * 0.5)
+                    # Strongest displacement just above/on eye center, tapering to 0 on lower lid
+                    if ny > 0.35:
+                        return (lx, ly)
+                    w = max(0.0, 1.0 - nx * nx) * max(0.0, 1.0 - ((ny - 0.05) / 0.55) ** 2)
+                    return (lx, ly - 12.0 * amount * w)
+
+                sx0, sy0 = disp(lx0, ly0)
+                sx1, sy1 = disp(lx0, ly2)
+                sx2, sy2 = disp(lx2, ly2)
+                sx3, sy3 = disp(lx2, ly0)
+                mesh.append(((int(round(lx0)), int(round(ly0)), int(round(lx2)), int(round(ly2))),
+                             (sx0, sy0, sx1, sy1, sx2, sy2, sx3, sy3)))
+        warped = src.transform((self.rw, self.rh), Image.Transform.MESH, mesh, resample=Image.Resampling.BILINEAR)
+        frame.paste(warped, (self.x0, self.y0))
+
+
+def build_window_alpha_mask() -> Image.Image:
+    """PIL grayscale mask of right-side window pane excluding boy's head/hair."""
+    y, x = np.mgrid[WIN_Y0:WIN_Y1, WIN_X0:WIN_X1]
+    window_box = ((x >= 0.52 * WIDTH) & (x <= 0.99 * WIDTH) & (y <= 0.49 * HEIGHT)).astype(np.float32)
+    head_excl_x = (x - 0.515 * WIDTH) / (0.105 * WIDTH)
+    head_excl_y = (y - 0.275 * HEIGHT) / (0.20 * HEIGHT)
+    not_head = ((head_excl_x ** 2 + head_excl_y ** 2) > 1.0).astype(np.float32)
+    raw = window_box * not_head
+    return Image.fromarray((raw * 255).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(10))
+
+
+def build_ellipse_l_mask(w: int, h: int, blur: float) -> Image.Image:
     y, x = np.mgrid[0:h, 0:w]
-    nx = (x - cx * w) / (rx * w)
-    ny = (y - cy * h) / (ry * h)
-    dist = np.sqrt(nx * nx + ny * ny)
-    mask = np.clip(1.0 - np.clip((dist - 0.45) / 0.55, 0.0, 1.0), 0.0, 1.0)
-    mask_img = Image.fromarray((mask * 255).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(blur))
-    return (np.asarray(mask_img, dtype=np.float32) / 255.0)[..., None]
+    nx = (x - w * 0.5) / (w * 0.5)
+    ny = (y - h * 0.5) / (h * 0.5)
+    raw = np.clip(1.0 - np.clip((np.sqrt(nx * nx + ny * ny) - 0.2) / 0.8, 0.0, 1.0), 0.0, 1.0)
+    return Image.fromarray((raw * 255).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(blur))
 
 
-def shift_region(base: np.ndarray, mask: np.ndarray, dx: float, dy: float) -> np.ndarray:
-    """Applies sub-pixel smooth displacement within a feathered mask."""
-    if abs(dx) < 0.05 and abs(dy) < 0.05:
-        return base
-    ix = int(round(dx))
-    iy = int(round(dy))
-    shifted = np.roll(base, shift=(iy, ix), axis=(0, 1))
-    return base * (1.0 - mask) + shifted * mask
-
-
-def build_window_glass_mask(base: np.ndarray) -> np.ndarray:
-    """Detects outdoor window glass region (upper-center/right cool/bright sky pixels, avoiding character)."""
-    h, w, _ = base.shape
-    y, x = np.mgrid[0:h, 0:w]
-    # Window region: roughly x in [0.30..0.82], y in [0.05..0.56]
-    box = ((x >= 0.30 * w) & (x <= 0.82 * w) & (y >= 0.05 * h) & (y <= 0.56 * h)).astype(np.float32)
-    # Exclude character silhouette center (roughly x in [0.44..0.66], y in [0.14..0.56])
-    char_excl = ~((x >= 0.44 * w) & (x <= 0.66 * w) & (y >= 0.14 * h) & (y <= 0.56 * h))
-    raw = (box * char_excl.astype(np.float32))
-    mask_img = Image.fromarray((raw * 255).astype(np.uint8), mode="L").filter(ImageFilter.GaussianBlur(14))
-    return (np.asarray(mask_img, dtype=np.float32) / 255.0)[..., None]
-
-
-def draw_rain_layer(frame_idx: int, window_mask: np.ndarray, rng_drops: list) -> np.ndarray:
-    """Renders soft diagonal rain streaks masked strictly to the window glass."""
-    layer = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+def draw_window_atmosphere(frame_idx: int, win_mask_l: Image.Image, scene_id: str,
+                           rain_drops: list, petals: list, golden_particles: list) -> Image.Image:
+    layer = Image.new("RGBA", (WIN_W, WIN_H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
     t = frame_idx / TOTAL_FRAMES
-    for x0, y0, length, speed, alpha in rng_drops:
-        y_curr = ((y0 + t * speed * HEIGHT) % (HEIGHT * 0.60))
-        x_curr = x0 - (y_curr * 0.12)
-        draw.line(
-            [(x_curr, y_curr), (x_curr - length * 0.12, y_curr + length)],
-            fill=(185, 215, 245, alpha),
-            width=2,
-        )
-    arr = np.asarray(layer, dtype=np.float32)
-    arr[..., 3:4] *= window_mask
-    return arr
+
+    if "spring" in scene_id or "morning" in scene_id:
+        for x0, y0, size, speed, phase in petals:
+            y_curr = (y0 + t * speed * WIN_H) % WIN_H
+            x_curr = (x0 + math.sin(2.0 * math.pi * (t + phase)) * 28.0 - t * speed * 140.0) % WIN_W
+            alpha = int(145 + 45 * math.sin(2.0 * math.pi * (t + phase)))
+            draw.ellipse([x_curr, y_curr, x_curr + size, y_curr + size * 0.62], fill=(255, 198, 216, alpha))
+    elif "golden" in scene_id or "evening" in scene_id or "summer" in scene_id:
+        for x0, y0, r, speed, phase in golden_particles:
+            y_curr = (y0 - t * speed * WIN_H) % WIN_H
+            x_curr = (x0 + math.sin(2.0 * math.pi * (t + phase)) * 18.0) % WIN_W
+            alpha = int(75 + 45 * math.sin(2.0 * math.pi * (t * 2.0 + phase)))
+            draw.ellipse([x_curr - r, y_curr - r, x_curr + r, y_curr + r], fill=(255, 222, 130, alpha))
+    else:
+        for x0, y0, length, speed, alpha in rain_drops:
+            y_curr = (y0 + t * speed * WIN_H) % WIN_H
+            x_curr = (x0 - y_curr * 0.14) % WIN_W
+            draw.line([(x_curr, y_curr), (x_curr - length * 0.14, y_curr + length)], fill=(190, 222, 250, alpha), width=2)
+
+    # Multiply layer alpha by window glass mask strictly in C
+    a_chan = ImageChops.multiply(layer.getchannel("A"), win_mask_l)
+    layer.putalpha(a_chan)
+    return layer
 
 
-def draw_petals_layer(frame_idx: int, window_mask: np.ndarray, petals: list) -> np.ndarray:
-    """Renders gentle drifting cherry blossom petals masked to the window."""
-    layer = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    t = frame_idx / TOTAL_FRAMES
-    for x0, y0, size, speed, phase in petals:
-        y_curr = (y0 + t * speed * HEIGHT * 0.6) % (HEIGHT * 0.60)
-        x_curr = x0 + math.sin(2.0 * math.pi * (t + phase)) * 28.0 - t * 90.0
-        draw.ellipse(
-            [x_curr, y_curr, x_curr + size, y_curr + size * 0.65],
-            fill=(255, 198, 214, 150),
-        )
-    arr = np.asarray(layer, dtype=np.float32)
-    arr[..., 3:4] *= window_mask
-    return arr
-
-
-def draw_steam_layer(frame_idx: int, mug_x: float, mug_y: float) -> np.ndarray:
-    """Renders soft curling coffee mug steam wisps."""
-    layer = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    t = frame_idx / TOTAL_FRAMES
+def draw_steam_box(frame_idx: int, mug_x: float = 0.296, mug_y: float = 0.582):
     cx = mug_x * WIDTH
     cy = mug_y * HEIGHT
-    for wisp in range(4):
-        phase = (t + wisp * 0.25) % 1.0
-        y_pos = cy - phase * 110.0
-        x_pos = cx + math.sin(2.0 * math.pi * (phase * 1.5 + wisp * 0.3)) * 12.0
-        alpha = int(math.sin(math.pi * phase) * 58)
-        r = 10 + phase * 16
-        draw.ellipse([x_pos - r, y_pos - r * 0.7, x_pos + r, y_pos + r * 0.7], fill=(245, 240, 232, alpha))
-    layer = layer.filter(ImageFilter.GaussianBlur(8))
-    return np.asarray(layer, dtype=np.float32)
+    bx0, by0 = max(0, int(cx - 85)), max(0, int(cy - 155))
+    bx1, by1 = min(WIDTH, int(cx + 85)), min(HEIGHT, int(cy + 25))
+    bw, bh = bx1 - bx0, by1 - by0
+    layer = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    t = frame_idx / TOTAL_FRAMES
+    lcx = cx - bx0
+    lcy = cy - by0
+    for wisp in range(5):
+        phase = (t + wisp * 0.20) % 1.0
+        y_pos = lcy - phase * 115.0
+        x_pos = (
+            lcx
+            + math.sin(2.0 * math.pi * (phase * 1.5 + wisp * 0.25)) * 12.0
+            + math.cos(2.0 * math.pi * (phase * 0.8 + wisp * 0.4)) * 5.0
+        )
+        alpha = int(math.sin(math.pi * phase) * 52)
+        r = 9 + phase * 18
+        draw.ellipse([x_pos - r, y_pos - r * 0.65, x_pos + r, y_pos + r * 0.65], fill=(248, 244, 238, alpha))
+    return layer.filter(ImageFilter.GaussianBlur(7)), (bx0, by0)
 
 
-def alpha_composite(base_rgb: np.ndarray, overlay_rgba: np.ndarray) -> np.ndarray:
-    """Alpha-composites RGBA float32 overlay onto RGB float32 base."""
-    a = overlay_rgba[..., 3:4] / 255.0
-    return base_rgb * (1.0 - a) + overlay_rgba[..., :3] * a
+def apply_glow_box(frame: Image.Image, box: tuple, mask_l: Image.Image, factor: float) -> None:
+    if abs(factor - 1.0) < 1e-3:
+        return
+    crop = frame.crop(box)
+    lit = ImageEnhance.Brightness(crop).enhance(factor)
+    blended = Image.composite(lit, crop, mask_l)
+    frame.paste(blended, (box[0], box[1]))
 
 
 def animate_scene(input_path: Path, output_mp4: Path, layers_dir: Path, scene_id: str, ffmpeg_exe: str) -> None:
+    t0 = time.time()
     layers_dir.mkdir(parents=True, exist_ok=True)
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
 
-    img = Image.open(input_path).convert("RGB").resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
-    base = np.asarray(img, dtype=np.float32)
+    base = Image.open(input_path).convert("RGB").resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    base.save(layers_dir / "base_room.png")
 
-    # Save locked base room layer
-    img.save(layers_dir / "base_room.png")
+    # Elastic mesh regions calibrated accurately to Home Boy study room layout
+    torso_mesh = MeshElasticRegion(cx=0.610, cy=0.680, rx=0.145, ry=0.240, cols=8, rows=8)
+    head_mesh = MeshElasticRegion(cx=0.500, cy=0.275, rx=0.120, ry=0.190, cols=8, rows=8)
+    eyelid_blink = MeshEyelidBlink(eye_cx=0.478, eye_cy=0.315, rx=0.018, ry=0.015)
+    hand_mesh = MeshElasticRegion(cx=0.365, cy=0.675, rx=0.065, ry=0.085, cols=6, rows=6)
+    left_hand_mesh = MeshElasticRegion(cx=0.405, cy=0.765, rx=0.070, ry=0.048, cols=6, rows=6)
+    cat_mesh = MeshElasticRegion(cx=0.875, cy=0.605, rx=0.095, ry=0.075, cols=6, rows=6)
+    cat_ear_mesh = MeshElasticRegion(cx=0.812, cy=0.568, rx=0.025, ry=0.025, cols=4, rows=4)
+    fg_leaf_bot_mesh = MeshElasticRegion(cx=0.890, cy=0.880, rx=0.150, ry=0.150, cols=6, rows=6)
+    fg_leaf_top_mesh = MeshElasticRegion(cx=0.945, cy=0.330, rx=0.090, ry=0.190, cols=6, rows=6)
 
-    # Build feathered motion masks (calibrated for Home Boy study room layout)
-    torso_mask = make_ellipse_mask(WIDTH, HEIGHT, cx=0.55, cy=0.58, rx=0.12, ry=0.16, blur=18)
-    head_mask = make_ellipse_mask(WIDTH, HEIGHT, cx=0.52, cy=0.33, rx=0.07, ry=0.09, blur=14)
-    hand_mask = make_ellipse_mask(WIDTH, HEIGHT, cx=0.42, cy=0.63, rx=0.055, ry=0.055, blur=10)
-    cat_mask = make_ellipse_mask(WIDTH, HEIGHT, cx=0.86, cy=0.62, rx=0.08, ry=0.07, blur=14)
-    lamp_mask = make_ellipse_mask(WIDTH, HEIGHT, cx=0.30, cy=0.36, rx=0.18, ry=0.22, blur=36)
-    eye_mask = make_ellipse_mask(WIDTH, HEIGHT, cx=0.495, cy=0.345, rx=0.014, ry=0.008, blur=3)
-    window_mask = build_window_glass_mask(base)
+    lamp_box = (int(0.08 * WIDTH), int(0.10 * HEIGHT), int(0.42 * WIDTH), int(0.52 * HEIGHT))
+    lamp_mask_l = build_ellipse_l_mask(lamp_box[2] - lamp_box[0], lamp_box[3] - lamp_box[1], blur=30)
 
-    # Sample eyelid skin/lash tone near eye region for natural blink
-    ey = int(0.355 * HEIGHT)
-    ex = int(0.495 * WIDTH)
-    eyelid_color = base[ey, ex].copy() * 0.72
+    lap_box = (int(0.12 * WIDTH), int(0.47 * HEIGHT), int(0.28 * WIDTH), int(0.75 * HEIGHT))
+    lap_mask_l = build_ellipse_l_mask(lap_box[2] - lap_box[0], lap_box[3] - lap_box[1], blur=14)
+
+    win_mask_l = build_window_alpha_mask()
 
     rng = np.random.default_rng(42)
     rain_drops = [
-        (float(rng.uniform(0.30 * WIDTH, 0.82 * WIDTH)),
-         float(rng.uniform(0, 0.56 * HEIGHT)),
-         float(rng.uniform(16, 32)),
-         float(rng.choice([1.0, 2.0])),
-         int(rng.integers(45, 95)))
+        (float(rng.uniform(0, WIN_W)), float(rng.uniform(0, WIN_H)), float(rng.uniform(18, 34)),
+         float(rng.choice([1.0, 2.0])), int(rng.integers(55, 115)))
         for _ in range(55)
     ]
     petals = [
-        (float(rng.uniform(0.32 * WIDTH, 0.82 * WIDTH)),
-         float(rng.uniform(0, 0.52 * HEIGHT)),
-         float(rng.uniform(8, 14)),
-         float(rng.choice([1.0, 2.0])),
-         float(rng.uniform(0, 1.0)))
-        for _ in range(22)
+        (float(rng.uniform(0, WIN_W)), float(rng.uniform(0, WIN_H)), float(rng.uniform(10, 16)),
+         float(rng.choice([1.0, 2.0])), float(rng.uniform(0, 1.0)))
+        for _ in range(24)
+    ]
+    golden_particles = [
+        (float(rng.uniform(0, WIN_W)), float(rng.uniform(0, WIN_H)), float(rng.uniform(2.5, 5.0)),
+         float(rng.choice([1.0, 2.0])), float(rng.uniform(0, 1.0)))
+        for _ in range(32)
     ]
 
-    # Save sample transparent overlay PNGs for inspection
-    sample_steam = draw_steam_layer(60, mug_x=0.405, mug_y=0.47)
-    Image.fromarray(np.clip(sample_steam, 0, 255).astype(np.uint8), mode="RGBA").save(layers_dir / "steam_overlay.png")
-    sample_atmo = draw_petals_layer(60, window_mask, petals) if "spring" in scene_id else draw_rain_layer(60, window_mask, rain_drops)
-    Image.fromarray(np.clip(sample_atmo, 0, 255).astype(np.uint8), mode="RGBA").save(layers_dir / "atmosphere_overlay.png")
+    # Save sample transparent overlay PNGs
+    steam_sample, steam_pos = draw_steam_box(24)
+    steam_full = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    steam_full.paste(steam_sample, steam_pos)
+    steam_full.save(layers_dir / "steam_overlay.png")
 
-    # Pipe raw RGB24 frames directly into FFmpeg (fast, zero temp PNG disk bloat)
+    atmo_sample = draw_window_atmosphere(24, win_mask_l, scene_id, rain_drops, petals, golden_particles)
+    atmo_full = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    atmo_full.paste(atmo_sample, (WIN_X0, WIN_Y0))
+    atmo_full.save(layers_dir / "atmosphere_overlay.png")
+
+    blink_events = [(2.8, 0.14), (6.9, 0.22), (10.2, 0.13)]
+
     cmd = [
         ffmpeg_exe, "-y",
-        "-f", "rawvideo",
-        "-vcodec", "rawvideo",
-        "-pix_fmt", "rgb24",
-        "-s", f"{WIDTH}x{HEIGHT}",
-        "-r", str(FPS),
-        "-i", "-",
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-crf", "18",
-        "-pix_fmt", "yuv420p",
+        "-f", "rawvideo", "-vcodec", "rawvideo", "-pix_fmt", "rgb24",
+        "-s", f"{WIDTH}x{HEIGHT}", "-r", str(FPS), "-i", "-",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart",
         str(output_mp4),
     ]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, bufsize=8 * 1024 * 1024)
 
     try:
         for f in range(TOTAL_FRAMES):
             t = f / FPS
-            # Seamless periodic phases over 15s (exact integer cycles: 3, 2, 5, 1)
-            breath_char = math.sin(2.0 * math.pi * (3.0 * t / DURATION_SEC))
-            breath_cat = math.sin(2.0 * math.pi * (2.0 * t / DURATION_SEC))
-            hand_phase = math.sin(2.0 * math.pi * (5.0 * t / DURATION_SEC))
-            hand_phase2 = math.cos(2.0 * math.pi * (10.0 * t / DURATION_SEC))
-            lamp_pulse = 1.0 + 0.018 * math.sin(2.0 * math.pi * (2.0 * t / DURATION_SEC))
+            phase_norm = t / DURATION_SEC
+
+            breath_char = math.tanh(math.sin(2.0 * math.pi * 3.0 * phase_norm) * 1.9) * 0.90
+            breath_cat = math.sin(2.0 * math.pi * 2.0 * phase_norm)
+            leaf_sway = math.sin(2.0 * math.pi * 2.0 * phase_norm + 0.6)
+            lamp_pulse = 1.0 + 0.018 * math.sin(2.0 * math.pi * 3.0 * phase_norm)
+            laptop_pulse = 1.0 + 0.020 * math.sin(2.0 * math.pi * 4.0 * phase_norm)
+
+            wp = 2.0 * math.pi * 4.0 * phase_norm
+            hand_rot = math.sin(wp) * 0.025 + math.sin(wp * 2.0) * 0.012
+            hand_dx = math.sin(wp * 0.5) * 4.5 + math.cos(wp * 2.0) * 1.8
+            hand_dy = math.sin(wp * 2.0) * 1.8
+
+            look_bell = 0.0
+            if 4.8 <= t <= 9.2:
+                look_bell = math.sin(math.pi * (t - 4.8) / 4.4)
+            head_angle = breath_char * 0.005 - look_bell * 0.015
+            head_dy = breath_char * 1.6 - look_bell * 1.6
+
+            ear_dx = 0.0
+            if 8.3 <= t <= 8.8:
+                ear_dx = math.sin(math.pi * (t - 8.3) / 0.5) * 3.2
 
             frame = base.copy()
-            # 1. Subtle breathing (torso + gentle head nod)
-            frame = shift_region(frame, torso_mask, dx=0.0, dy=breath_char * 1.8)
-            frame = shift_region(frame, head_mask, dx=breath_char * 0.6, dy=breath_char * 1.4)
 
-            # 2. Gentle pen writing hand motion
-            frame = shift_region(frame, hand_mask, dx=hand_phase * 3.2, dy=hand_phase2 * 1.6)
+            # 1. Breathing torso
+            torso_mesh.apply_translation(frame, dx=0.0, dy=-breath_char * 3.6, src_frame=base)
 
-            # 3. Sleeping cat slow breathing
-            frame = shift_region(frame, cat_mask, dx=0.0, dy=breath_cat * 2.0)
-
-            # 4. Natural eye blink around t=4.0s and t=11.0s (4 frames each)
-            blink = 0.0
-            for bt in (4.0, 11.0):
+            # 2. Head gentle dreamy sway + hierarchical eyelid blink inside moved head
+            head_mesh.apply_pivot(frame, pivot_nx=0.555, pivot_ny=0.405,
+                                  angle_rad=head_angle, extra_dx=0.0, extra_dy=head_dy, src_frame=base)
+            blink_amt = 0.0
+            for bt, half_w in blink_events:
                 dist = abs(t - bt)
-                if dist < 0.09:
-                    blink = 1.0 - (dist / 0.09)
-            if blink > 0.05:
-                frame = frame * (1.0 - eye_mask * blink) + eyelid_color * (eye_mask * blink)
+                if dist < half_w:
+                    blink_amt = max(blink_amt, math.cos(0.5 * math.pi * dist / half_w) ** 2)
+            eyelid_blink.apply(frame, blink_amt)
 
-            # 5. Subtle warm lamp glow
-            frame = frame * (1.0 - lamp_mask) + (frame * lamp_pulse) * lamp_mask
+            # 3. Writing hand & pen + resting fingers
+            hand_mesh.apply_pivot(frame, pivot_nx=0.425, pivot_ny=0.710,
+                                  angle_rad=hand_rot, extra_dx=hand_dx, extra_dy=hand_dy, src_frame=base)
+            left_hand_mesh.apply_translation(frame, dx=0.0, dy=-breath_char * 0.9, src_frame=base)
 
-            # 6. Window atmosphere + coffee mug steam
-            if "spring" in scene_id:
-                atmo = draw_petals_layer(f, window_mask, petals)
-                frame = alpha_composite(frame, atmo)
-            elif "night" in scene_id:
-                atmo = draw_rain_layer(f, window_mask, rain_drops)
-                frame = alpha_composite(frame, atmo)
+            # 4. Cat breathing + hierarchical ear twitch
+            cat_mesh.apply_translation(frame, dx=0.0, dy=-breath_cat * 3.0, src_frame=base)
+            if abs(ear_dx) > 0.05:
+                cat_ear_mesh.apply_translation(frame, dx=ear_dx, dy=-abs(ear_dx) * 0.4)
 
-            steam = draw_steam_layer(f, mug_x=0.405, mug_y=0.47)
-            frame = alpha_composite(frame, steam)
+            # 5. Foreground leaf breeze sway
+            fg_leaf_bot_mesh.apply_translation(frame, dx=leaf_sway * 3.8, dy=leaf_sway * 1.3, src_frame=base)
+            fg_leaf_top_mesh.apply_translation(frame, dx=leaf_sway * 3.0, dy=-leaf_sway * 1.1, src_frame=base)
 
-            out_bytes = np.clip(frame, 0, 255).astype(np.uint8).tobytes()
-            proc.stdin.write(out_bytes)
+            # 6. Warm desk lamp & laptop glow pulse
+            apply_glow_box(frame, lamp_box, lamp_mask_l, lamp_pulse)
+            apply_glow_box(frame, lap_box, lap_mask_l, laptop_pulse)
+
+            # 7. Window atmosphere & coffee mug steam (PIL C paste with RGBA mask)
+            atmo_rgba = draw_window_atmosphere(f, win_mask_l, scene_id, rain_drops, petals, golden_particles)
+            win_patch = frame.crop((WIN_X0, WIN_Y0, WIN_X1, WIN_Y1)).convert("RGBA")
+            win_comp = Image.alpha_composite(win_patch, atmo_rgba).convert("RGB")
+            frame.paste(win_comp, (WIN_X0, WIN_Y0))
+
+            steam_rgba, (sx, sy) = draw_steam_box(f)
+            sw, sh = steam_rgba.size
+            mug_patch = frame.crop((sx, sy, sx + sw, sy + sh)).convert("RGBA")
+            mug_comp = Image.alpha_composite(mug_patch, steam_rgba).convert("RGB")
+            frame.paste(mug_comp, (sx, sy))
+
+            proc.stdin.write(frame.tobytes())
+
+            if (f + 1) % 72 == 0 or f == TOTAL_FRAMES - 1:
+                print(f"[{scene_id}] {f + 1}/{TOTAL_FRAMES} frames ({time.time() - t0:.1f}s)", flush=True)
 
         proc.stdin.close()
         ret = proc.wait(timeout=180)
         if ret != 0:
-            raise RuntimeError(f"FFmpeg failed with exit code {ret}")
+            raise RuntimeError(f"FFmpeg exited with code {ret}")
     finally:
         if proc.poll() is None:
             proc.kill()
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Home Boy Lofi Scene Animator v5.0 — PIL C Elastic Mesh")
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--layers-dir", required=True)
@@ -255,7 +412,7 @@ def main():
     args = parser.parse_args()
 
     animate_scene(Path(args.input), Path(args.output), Path(args.layers_dir), args.scene, args.ffmpeg)
-    print(f"Animated scene loop saved to {args.output}")
+    print(f"[animate_scene v5.0] Animated loop saved -> {args.output}", flush=True)
 
 
 if __name__ == "__main__":

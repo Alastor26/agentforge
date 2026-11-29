@@ -235,7 +235,8 @@ public class ProductionPipelineService {
         SceneProfile scene = sceneRepository.findByProfileId(sceneId)
                 .orElseThrow(() -> new IllegalStateException("SceneProfile not found: " + sceneId));
 
-        List<AudioTrack> safeTracks = audioLibraryService.recommendForScene(sceneId, 1);
+        int requiredMinutes = Math.max(1, (durationSeconds + 59) / 60);
+        List<AudioTrack> safeTracks = audioLibraryService.recommendForScene(sceneId, requiredMinutes);
         List<AudioTrack> musicTracks = safeTracks.stream()
                 .filter(t -> t.getType() == AudioTrack.TrackType.MUSIC)
                 .toList();
