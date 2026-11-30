@@ -315,3 +315,14 @@ Runbook: `docs/PREMIERE_RUNBOOK.md`.
 ---
 
 *Last updated: 2026-11-29 · maintained by Antigravity + OpenCode*
+
+
+## Day-spring Flow Premiere
+
+The target is a 30-minute Home Boy study session. Hydrogen assembles the 60-second review cut. Codex reviews picture and audio, and the channel owner approves the preview before long-form rendering.
+
+**Primary repeatable shot** — [10-quiet-reading-base.mp4](clip-library/day-spring/sources/10-quiet-reading-base.mp4). Return to this quiet reading pose between selected actions. Check the end-to-start join at playback speed before repeating it. Space recognizable gestures, particularly the coffee sip, well apart.
+
+The [source inventory](clip-library/day-spring/sources.json) contains all ten original Flow exports with SHA-256 checksums. Each has 188 picture frames at 24 fps. Keep the original downloads intact. Use writing (01, 05, 08), coffee (03), the resting cat (04) and laptop notes (06) when pose and framing match. Review the selected trim of the page turn (02), window glance (07) and posture shift (09) individually. The full takes contain hand, foreground or anatomy defects.
+
+Discard every source audio stream. Mix continuous project instrumental music with barely audible spring breeze underneath. Check headphone playback for voices, abrupt level changes or distracting hiss. Preserve required source attribution and visible watermarks. Review cuts for duplicated outlines, camera jumps and continuity of the pen, page, cup and cat. Package the final MP4 with thumbnails, metadata and a checksum for the owner's review.

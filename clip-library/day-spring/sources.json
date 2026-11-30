@@ -1,0 +1,68 @@
+{
+  "scene": "day-spring",
+  "origin": "User-supplied Google Flow exports",
+  "primary": "sources/10-quiet-reading-base.mp4",
+  "source_audio": "exclude from every mix",
+  "clips": [
+    {
+      "path": "sources/01-writing.mp4",
+      "sha256": "2baf97c3272eb05cd751f5282e0475e17add5bf5bcd384abc9e2078ac39add35",
+      "video_frames": 188,
+      "source_fps": 24
+    },
+    {
+      "path": "sources/02-page-turn.mp4",
+      "sha256": "9ab3b9913ee68788268580b2d49c22fc04aab75ece352f212414ebb6661f26b6",
+      "video_frames": 188,
+      "source_fps": 24
+    },
+    {
+      "path": "sources/03-coffee-sip.mp4",
+      "sha256": "e8a7c0508b2b63b499242eaa18c54714f4bc04e936dd63e33782e8cc5ce5684e",
+      "video_frames": 188,
+      "source_fps": 24
+    },
+    {
+      "path": "sources/04-cat-resettles.mp4",
+      "sha256": "bd13d28e43e83213a8d5deb3f62de62ff3d1880acc1c4f82e0aeb48388c377b5",
+      "video_frames": 188,
+      "source_fps": 24
+    },
+    {
+      "path": "sources/05-writing-checks-word.mp4",
+      "sha256": "93ddfa930b9f83e3eaf94af93834eb397981ad02dedc87083adb698df4683b4a",
+      "video_frames": 188,
+      "source_fps": 24
+    },
+    {
+      "path": "sources/06-checking-laptop-notes.mp4",
+      "sha256": "6c78dac0b56ab08b8333f666428e3841ec77b4db7494dc9440c270260b63cc96",
+      "video_frames": 188,
+      "source_fps": 24
+    },
+    {
+      "path": "sources/07-window-glance.mp4",
+      "sha256": "4fb88a67d383c7ebc0648a618035a1a527d20b364d272c62308983d8954b12bd",
+      "video_frames": 188,
+      "source_fps": 24
+    },
+    {
+      "path": "sources/08-writing-next-line.mp4",
+      "sha256": "695735a5c413f87a71d8858ead7fe13fdca88e10412c5c9748d9fd460fef6bcc",
+      "video_frames": 188,
+      "source_fps": 24
+    },
+    {
+      "path": "sources/09-settling-in.mp4",
+      "sha256": "0379fc09a7da70de6508556ee7f88cf8c321d4a7acaf0c0fd291d93f2d23b320",
+      "video_frames": 188,
+      "source_fps": 24
+    },
+    {
+      "path": "sources/10-quiet-reading-base.mp4",
+      "sha256": "5da70faf2c1a7bccb5887b5f6a11bb1f8e9660e2c46776f6b16969763c53d8e1",
+      "video_frames": 188,
+      "source_fps": 24
+    }
+  ]
+}
