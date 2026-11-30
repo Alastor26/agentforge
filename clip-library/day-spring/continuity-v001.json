@@ -1,0 +1,76 @@
+{
+  "bundle": "output/spring-continuity-v001_2026-11-30_16-28/bundle.json",
+  "video_sha256": "86e926ac093a73b0d14761af258646850ff344109c9946ef50b715ef6d881ed5",
+  "timeline": [
+    {
+      "source": "10-quiet-reading-base.mp4",
+      "start_frame": 0,
+      "end_frame_exclusive": 148,
+      "output_frame": 0
+    },
+    {
+      "source": "10-quiet-reading-base.mp4",
+      "start_frame": 4,
+      "end_frame_exclusive": 148,
+      "output_frame": 148
+    },
+    {
+      "source": "10-quiet-reading-base.mp4",
+      "start_frame": 4,
+      "end_frame_exclusive": 148,
+      "output_frame": 292
+    },
+    {
+      "source": "10-quiet-reading-base.mp4",
+      "start_frame": 4,
+      "end_frame_exclusive": 184,
+      "output_frame": 436
+    },
+    {
+      "source": "03-coffee-sip.mp4",
+      "start_frame": 0,
+      "end_frame_exclusive": 188,
+      "output_frame": 616
+    },
+    {
+      "source": "10-quiet-reading-base.mp4",
+      "start_frame": 0,
+      "end_frame_exclusive": 148,
+      "output_frame": 804
+    },
+    {
+      "source": "10-quiet-reading-base.mp4",
+      "start_frame": 4,
+      "end_frame_exclusive": 148,
+      "output_frame": 952
+    },
+    {
+      "source": "10-quiet-reading-base.mp4",
+      "start_frame": 4,
+      "end_frame_exclusive": 164,
+      "output_frame": 1096
+    },
+    {
+      "source": "10-quiet-reading-base.mp4",
+      "start_frame": 4,
+      "end_frame_exclusive": 188,
+      "output_frame": 1256
+    }
+  ],
+  "technical": {
+    "frames": 1440,
+    "fps": 24,
+    "duration_seconds": 60,
+    "encoded_lufs": -16.2,
+    "true_peak_dbtp": -2.4
+  },
+  "review": {
+    "status": "Awaiting owner and independent Hydrogen review",
+    "focus_seconds": [
+      6.17,
+      25.67,
+      33.5
+    ],
+    "findings": "Reading repeats are closely matched. At the coffee boundaries the foreground leaves and hand posture differ. Check motion at speed and whether the reading repeats feel conspicuous."
+  }
+}
