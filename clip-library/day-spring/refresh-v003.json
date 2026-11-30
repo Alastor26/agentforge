@@ -1,0 +1,15 @@
+{
+  "bundle": "output/spring-refresh-v003_2026-11-30_16-51/bundle.json",
+  "video_sha256": "a965f4d264c89fa5a7ac2e43eb524a237220c0cfb92aa3c8d1e257d4540e5309",
+  "review_focus": [
+    "New 18-bar piano, guitar and bass score",
+    "Audibility of soft spring breeze and bird and cup cues",
+    "Exterior blossom movement",
+    "Inherited joins at 25.67s and 33.50s and repeated reading motion"
+  ],
+  "encoded_lufs": -16.1,
+  "true_peak_dbtp": -2.3,
+  "loudness_range_lu": 2.3,
+  "independent_QA": "pending",
+  "long_render": "hold"
+}
